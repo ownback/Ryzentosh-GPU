@@ -3,6 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: research → alpha → beta → stable.
 
 ## [Unreleased]
+- FRL planner: tests for the rules the check of #26 could break unnoticed (3G x3, depths, tri-byte rounding, compression savings, the blanking's own time) and for the TMDS limits; `freePublishedModeId` accepts any number (#29, 2026-12-02).
 - Published mode IDs stay below 0x40000000: IOGraphics treats a higher ID as an alias and never calls the driver (#28, found by the check of #24). The planners refuse a depth of 0 bits, and the HDMI VRR minimum is read from 9 payload bytes on (both in #24) (2026-12-01).
 - HDMI FRL rate selection in the link planner, in integer arithmetic: it picks the FRL rate Linux used in all 60 captured HDMI rows (#21, 2026-12-01).
 - Published modes for CoreDisplay: fixed, VRR, HDR10 and VRR+HDR10 variants with stable IDs, the timing range, and the code that fills Apple's two timing structures; host-tested and fuzzed (#20, 2026-12-01).

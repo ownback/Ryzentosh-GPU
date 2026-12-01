@@ -137,7 +137,7 @@ FrlFit frlFits(FrlRate rate, const Timing &timing, uint8_t bitsPerComponent, uin
     const uint64_t packetUnits = (audioPacketsPerSecond + kAcrPackets) * kAudioTolerance * total;
     const uint64_t packets = (packetUnits + kClockTolerance * clock - 1) / (kClockTolerance * clock);
 
-    // The payload in tri-bytes: one per active and blanking pixel at 8 bpc.
+    // The payload in tri-bytes: one per active and blanking pixel at 8 bpc. A partial tri-byte is sent as a whole one.
     const uint64_t active = (ha * bitsPerComponent + 7) / 8;
     const uint64_t blank = (hb * bitsPerComponent + 7) / 8;
     if (32 + 32 * packets > blank)
@@ -160,12 +160,13 @@ FrlFit frlFits(FrlRate rate, const Timing &timing, uint8_t bitsPerComponent, uin
             borrowed++;
     }
 
-    // Run-length compression saves 7/8 of the blanking that carries nothing, less a margin of 4 characters.
+    // Run-length compression saves 7/8 of the blanking that carries nothing, less a margin of 4 characters. Only whole
+    // blanking bytes count as free, so both roundings of the blanking count against the mode.
     const uint64_t blankBytes = hb * bitsPerComponent / 8, reserved = 32 * (1 + packets) + 7;
     const uint64_t free = blankBytes > reserved ? blankBytes - reserved : 0;
     const uint64_t saved = 7 * free > 32 ? (7 * free - 32) / 8 : 0;
     const uint64_t payload = (3 * active + 1) / 2 + blank - saved;
-    if (payload * 1000 * superblock > line * usable)
+    if (payload * 1000 * superblock > static_cast<Wide>(line) * usable)
         return {false, 0};
     return {true, static_cast<uint16_t>(borrowed)};
 }
