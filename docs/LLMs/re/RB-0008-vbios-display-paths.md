@@ -6,7 +6,7 @@ Status: 2026-12-01 (claude-opus-5-5 / xhigh), reviewed by claude-fable-5-2 / hig
 
 **The tables below are [F]: statements of the firmware.** They say how the board is wired according to its vendor. They aren't tested capabilities. Comparisons with Linux's captures or headers, and everything marked [I], are ours.
 
-**Field meanings** come from linux-amdgpu 9437ee8, `drivers/gpu/drm/amd/include/atomfirmware.h` (connector speed record, line 853; encoder caps, lines 857-869) and the object ids from `amdgpu/ObjectID.h` (type 7 is GRAPH_OBJECT_TYPE_GENERIC). The tree has two sets of masks: `ObjectID.h:157-159` (instance 0x0700, type 0x7000) and the newer `include/displayobject.h:97-98` (0x0F00, 0xF000). The parser uses the newer, four-bit ones (`AtomBios.cpp:53-55`); no id in these images has the extra bits set, so both give the same result here.
+**Field meanings** come from linux-amdgpu 9437ee8, `drivers/gpu/drm/amd/include/atomfirmware.h` (connector speed record, line 853; encoder caps, lines 857-869) and the object ids from `amdgpu/ObjectID.h` (type 7 is GRAPH_OBJECT_TYPE_GENERIC). The tree has two sets of masks: `ObjectID.h:157-159` (instance 0x0700, type 0x7000) and the newer `include/displayobject.h:97-98` (0x0F00, 0xF000). The parser uses the newer, four-bit ones (`AtomBios.cpp:53-55`); none of the connector and encoder ids listed below has the extra bits set, so both give the same result for them.
 
 ## RX 7900 XTX (object table 1.5)
 
