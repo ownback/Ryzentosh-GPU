@@ -24,7 +24,7 @@ Status: done 2026-12-01. Issue ownback/Ryzentosh-GPU#15. Input for ADR-0001 (dis
 | VRR+HDR@240 over HDMI unstable | **Holds**: dGPU washed out, unclear, HDR with flickers; iGPU black, then HDR with flickers | same |
 | Cause of the black picture | **Not isolated.** Common to both GPUs: the cable, the monitor's HDMI input, and the Linux driver | section 5 |
 | VRR 48–240 Hz | **Holds** [M] (EDID) | `A/link-caps.txt` `vrr_range`, EDIDs (local) |
-| dGPU as boot GPU never suspends, 43.5 W mean | **Holds as far as it goes**: 120 samples, min 40, max 46 W. The raw CSV is lost; the value is from the report | `benchmarks/REPORT.md` |
+| dGPU as boot GPU never suspends, 43.5 W mean | **Holds as far as it goes**: 120 samples. The raw CSV is lost; the mean is from the report, min 40 and max 46 W are from the recovered transcript | `benchmarks/REPORT.md`, `C/recovered-from-transcript.txt` |
 | dGPU suspends 6.3–7.0 s after last use, first use ~0.65 s | **Holds**: 3 cycles, 7.0 / 6.3 / 6.3 s; first use 0.646–0.649 s cold against 0.049–0.057 s warm | `benchmarks/linux/gpu-final/sleep-wake.csv` |
 | Watts while suspended | **Not measured** | - |
 | iGPU display costs "up to 26 % Vulkan FPS" | **Correction needed**, section 6 | `benchmarks/REPORT.md` |
@@ -52,7 +52,7 @@ What shapes a correct list:
 | 1920x1080@60.00 | RBR x4 | RBR x4 | |
 | 1280x1024@75.03 | RBR x4 | - | |
 | 1024x768@60 | RBR x2 | - | |
-| 800x600@60, 640x480@60/59.94 | RBR x1 | - | |
+| 800x600@60.32, 640x480@60/59.94 | RBR x1 | - | |
 
 Sources: `A/modes-tested.csv`, `A/matrix/matrix.csv`.
 
@@ -93,12 +93,12 @@ Why 240 Hz needs DSC: FEC is on in every mode (also with HBR, HBR2), and its ove
 
 - The change from the first row to the second is +26 % Vulkan and −5 % GL. The loss of the iGPU path against the direct path is 355.1/448.2 = **20.8 % Vulkan**, not 26 %.
 - **Unequal sample sizes (3 against 1), different sessions.** No significance claim is possible from this; treat the numbers as an order of magnitude. GL going down while Vulkan goes up is unexplained.
-- [M] The iGPU was 92–95 % busy during those runs, and the dGPU 86–89 % busy in Vulkan, 82–84 % in Valley, ~98–100 % in GL and Heaven. So the copy is not always the limit.
+- [M] The iGPU was 92–95 % busy during those runs, and the dGPU 87–89 % busy in Vulkan, 82–84 % in Valley, ~98–100 % in GL and Heaven. So the copy is not always the limit.
 - The `benchmarks/linux/NOTE.txt` line "1–2 runs each" is stale: the run logs and `runs.csv` hold 3 runs for the dGPU-through-iGPU GravityMark rows.
 
 ## 7. VRR
 
-[M] `A/dtn-vrr.txt`, `A/dtn-hdrvrr.txt`, `B/dtn-vrr.txt`: OTG `vmin`=`vmax` with `vmin_sel`=`vmax_sel`=1, and V_TOTAL rewritten per frame (registers 4423, 2943, 4880 = lines − 1). The line rate is 388.511 kHz (1056.75 MHz / 2720).
+[M] `A/dtn-vrr.txt`, `A/dtn-hdrvrr.txt`, `B/dtn-vrr.txt`: OTG `vmin`=`vmax` with `vmin_sel`=`vmax_sel`=1, and three different V_TOTAL register values in the three dumps (4423, 2943, 4880 = lines − 1). [I] that V_TOTAL is rewritten per frame: these are single snapshots, and `vmin_sel`=`vmax_sel`=1 also appears in the non-VRR dump, so it isn't evidence of VRR. The line rate is 388.511 kHz (1056.75 MHz / 2720).
 
 | Target | V_TOTAL | Extension over 1619 |
 |---|---|---|

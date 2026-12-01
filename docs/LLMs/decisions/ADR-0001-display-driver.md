@@ -39,6 +39,7 @@ A framebuffer for the RX 7900 XTX on 25G241, later also for the Raphael iGPU, th
 - **(b) One kext in `/Library/Extensions` (auxiliary KC).** Normal linking. IONDRV (system KC) owns the category before our kext arrives [I, from the two rules above], so (b) works only if something keeps IONDRV off, and the known static way (`AAPL,iokit-ignore-ndrv` in the EFI) also applies in boots where our kext does not exist.
 - **(c) Early core in the EFI (boot KC) plus a framebuffer adapter in the auxiliary KC.** The core takes the `IOFramebuffer` category by score, as Apple's wrangler does, and offers a nub to the adapter. If the gate is missing, the core's `probe` returns NULL and IONDRV attaches as today. If the adapter does not show up, the core has to give the device back (a watchdog that terminates the core so that IONDRV matches again). That watchdog is unproven.
 - **Static `AAPL,iokit-ignore-ndrv` is never shipped in any option.**
+- **Security cost of (b) and (c):** a third-party kext in the auxiliary KC needs SIP to stay relaxed on that installation, as it is today for Vermilion's. Which bits are the minimum (`0x1` + `0x200` is the usual set) and whether one approval is enough are [I].
 
 ### What happens in each kind of boot
 
@@ -79,7 +80,7 @@ Rules for every later option: the driver does nothing unless the candidate EFI a
 
 Follow the **responsibilities** of Apple's AMD stack (RB-0007 §2), with our own code and names:
 
-1. **Wrangler** (`IOService`, PCI match on 0x744c and 0x164e): claims the device, sequences HW services → controller → accelerator through properties on the PCI node, as Apple does. [V] for the pattern. It never touches IOFramebuffer. In option (c) it can run early.
+1. **Wrangler** (`IOService`, PCI match on 0x744c and 0x164e): claims the device, sequences HW services → controller → accelerator through properties on the PCI node, as Apple does. [V] for the pattern. In option (c) it runs early, claims the `IOFramebuffer` match category by score, and its `probe` returns NULL when the gate is missing (so IONDRV attaches as today). It doesn't link against IOGraphicsFamily.
 2. **Display controller** (one per GPU): owns DCN, DMUB, PSP/SMU clients, link training, HPD, EDID, and the mode list.
 3. **One framebuffer object per physical output** (RX 7900 XTX: DP-1..3 and HDMI-A-1, the connectors in RB-0006 §9; iGPU HDMI and DP), each an `IOFramebuffer` subclass. [I] that one object per output (rather than per OTG) is the right granularity; the DCN 3.2 limit of four OTGs matches the dGPU's four outputs. Interface: the `IOFramebuffer.h` pure virtuals (`getApertureRange`, `getPixelFormats`, `getDisplayModeCount`, `getDisplayModes`, `getInformationForDisplayMode`, `getPixelFormatsForDisplayMode`, `getPixelInformation`, `getCurrentDisplayMode`) plus `setDisplayMode`, `enableController`, `setCursorImage/State`, `registerForInterruptType` (VBL), `getTimingInfoForDisplayMode`, `validateDetailedTiming`, `setDetailedTimings`, `getDDCBlock`, `connectFlags`, `getAttribute(ForConnection)`, `setAttribute(ForConnection)`, `getStartupDisplayMode`, `connectionChange`, power-state methods. Rule from RedNavi: `getAttributeForConnection` may get a NULL value pointer; never write through it.
 4. The **accelerator** object is separate and not part of M1.
@@ -128,9 +129,9 @@ Vermilion boots from the same Data volume, so it is the main hazard during devel
 - A hot-plug runs EDID → parser → planner → `connectionChange()`/`handleEvent` on the affected framebuffer; a mode set on one output never touches another output's OTG/PHY. Sinks without an EDID get no framebuffer.
 - Multi-monitor only after single-output mode set is proven; the planner's bandwidth model then needs the second pipe's budget (not modelled yet: that is a gap in PR #18, recorded as an issue).
 
-## Decision 8: component split inside RyzentoshGPU (whatever Decision 1 says)
+## Decision 8: component split inside RyzentoshGPU (the same for (b) and (c))
 
-`src/framebuffer/` (modes, EDID, link; done in PR #18), `src/hwservices/` (PSP/SMU/DMUB, VBIOS, clocks, IH, power), `src/controller/` (wrangler, PCI, display controller, HPD), `src/accelerator/` (later), `src/common/` (logging, MMIO accessors with a register allow-list, locks), and one adapter per option: `src/iofb/` holds **all** the IOFramebuffer code and nothing else, so (a), (b) and (c) only differ in `iofb` and the build.
+`src/framebuffer/` (modes, EDID, link; done in PR #18), `src/hwservices/` (PSP/SMU/DMUB, VBIOS, clocks, IH, power), `src/controller/` (wrangler, PCI, display controller, HPD), `src/accelerator/` (later), `src/common/` (logging, MMIO accessors with a register allow-list, locks), and one adapter per option: `src/iofb/` holds **all** the IOFramebuffer code and nothing else, so (b) and (c) differ only in `iofb`, the nub between core and adapter, and the build.
 - Lock order: workloop (`IOWorkLoop` per controller) → controller lock → link lock; `IOFramebuffer` calls never call back into WindowServer paths while a lock is held.
 - MMIO accessor has an explicit allow-list per block; reads of gated blocks are forbidden (RedNavi's hang).
 - Register **writes** go through a recorder (sequence log persisted through the kernel log before the write) so that the last line before a hang survives in `log show` (there is no serial console).
