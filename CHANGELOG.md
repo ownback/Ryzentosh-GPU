@@ -3,6 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: research → alpha → beta → stable.
 
 ## [Unreleased]
+- Published modes for CoreDisplay: fixed, VRR, HDR10 and VRR+HDR10 variants with stable IDs, the timing range, and the code that fills Apple's two timing structures; host-tested and fuzzed (#20, 2026-12-01).
 - EDID, CTA-861 and DisplayID parser, mode-list builder and link planner for the framebuffer component: kext-safe C++, host tests with fuzzing under ASan/UBSan, and the `edid-modes` tool (`make show`) that prints our modes, HDR and VRR capabilities next to the Linux ground truth (#17, 2026-12-01).
 - Repository created from the Ryzentosh skeleton (2026-11-27).
 - Renamed to Ryzentosh-GPU, with Ryzentosh-iGPU merged in: one RyzentoshGPU.kext for the RX 7900 XTX and the Raphael iGPU (2026-11-27).

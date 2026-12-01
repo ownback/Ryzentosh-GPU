@@ -4,6 +4,7 @@
 #include "check.h"
 #include "synthetic_edid.h"
 
+#include "../../src/framebuffer/display/PublishedModes.h"
 #include "../../src/framebuffer/edid/EdidParser.h"
 #include "../../src/framebuffer/edid/ModeList.h"
 #include "../../src/framebuffer/edid/TimingFormulas.h"
@@ -521,6 +522,7 @@ TEST(mutation_fuzz)
     const int iterations = env ? std::atoi(env) : 60000;
     auto info = std::make_unique<DisplayInfo>();
     auto list = std::make_unique<ModeList>();
+    auto published = std::make_unique<PublishedModes>();
     for (int n = 0; n < iterations; n++) {
         synthetic::Bytes b = seeds[random() % 2];
         const int changes = 1 + static_cast<int>(random() % 12);
@@ -554,8 +556,21 @@ TEST(mutation_fuzz)
             for (uint16_t j = 0; j < i; j++)
                 CHECK(!sameTiming(list->modes[i].timing, list->modes[j].timing));
         }
-        (void)declaredVrrRange(*info, Transport::DisplayPort);
-        (void)declaredVrrRange(*info, Transport::Hdmi);
         (void)supportsHdr10(*info);
+        PublishPolicy publish{};
+        publish.transport = random() % 2 ? Transport::DisplayPort : Transport::Hdmi;
+        publish.msaTimingParIgnored = random() % 2 != 0;
+        publish.vrrFloorHz = static_cast<uint16_t>(random() % 100);
+        publish.hdmiHdrMaxHz = 120;
+        publish.dp = {DpRate::Hbr3, 4, true, true, 0x0f, 340, 2560, 12};
+        publish.hdmi = hdmiSink(*info);
+        buildPublishedModes(*info, *list, publish, published.get());
+        CHECK(published->count <= kMaxPublishedModes);
+        CHECK(published->count == 0 || published->preferredIndex < published->count);
+        for (uint16_t i = 0; i < published->count; i++) {
+            CHECK(published->modes[i].id != 0 && published->modes[i].id <= 0x7fffffffu);
+            for (uint16_t j = 0; j < i; j++)
+                CHECK(published->modes[i].id != published->modes[j].id);
+        }
     }
 }
