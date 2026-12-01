@@ -355,6 +355,278 @@ TEST(vbios_object_ids)
     CHECK_EQ(with(0x2113, 0x2120).pathCount, 1);                       // an encoder isn't a connector
 }
 
+// Every connector and encoder id this parser knows (ObjectID.h), and the neighbours it doesn't.
+TEST(vbios_every_object_id)
+{
+    const auto with = [](uint16_t object, uint16_t encoder) {
+        Bytes b = synthetic(5);
+        put16(&b, kObjects + 8, object);
+        put16(&b, kObjects + 8 + 4, encoder);
+        fixChecksum(&b);
+        VbiosInfo info;
+        CHECK(parse(b, &info) == VbiosError::None);
+        return info.paths[0];
+    };
+    const struct { uint8_t id; VbiosConnector connector; } connectors[] = {
+        {0x00, VbiosConnector::Unknown}, {0x01, VbiosConnector::Dvi}, {0x02, VbiosConnector::Dvi}, {0x03, VbiosConnector::Dvi},
+        {0x04, VbiosConnector::Dvi}, {0x05, VbiosConnector::Unknown}, {0x0b, VbiosConnector::Unknown},
+        {0x0c, VbiosConnector::HdmiA}, {0x0d, VbiosConnector::HdmiA}, {0x0e, VbiosConnector::Unknown},
+        {0x12, VbiosConnector::Unknown}, {0x13, VbiosConnector::DisplayPort}, {0x14, VbiosConnector::Edp},
+        {0x15, VbiosConnector::Unknown}, {0x16, VbiosConnector::Unknown}, {0x17, VbiosConnector::UsbC},
+        {0x18, VbiosConnector::Unknown}};
+    for (const auto &c : connectors)
+        CHECK(with(static_cast<uint16_t>(0x3100 | c.id), 0x2120).connector == c.connector);
+    const struct { uint16_t encoder; uint8_t transmitter; } encoders[] = {
+        {0x211e, 0}, {0x221e, 1}, {0x2120, 2}, {0x2220, 3}, {0x2121, 4}, {0x2221, 5}, {0x2125, 6}, {0x2225, 0xff},
+        {0x211d, 0xff}, {0x211f, 0xff}, {0x2122, 0xff}, {0x2124, 0xff}, {0x2126, 0xff}, {0x2320, 0xff}, {0x2020, 0xff},
+        {0x3120, 0xff}, {0x1120, 0xff}};
+    for (const auto &e : encoders)
+        CHECK_EQ(with(0x3113, e.encoder).transmitter, e.transmitter);
+}
+
+// The path list: its last entry counts, what follows it doesn't, and a table too short for its count holds what fits.
+TEST(vbios_path_list_bounds)
+{
+    const auto put = [](Bytes *b, size_t i, uint16_t object) {
+        const size_t p = kObjects + 8 + 16 * i;
+        put16(b, p, object);
+        put16(b, p + 2, 0);
+        put16(b, p + 4, 0x2120);
+        put16(b, p + 12, 1);
+    };
+    VbiosInfo info;
+    Bytes b = synthetic(5);
+    for (size_t i = 0; i < 4; i++)
+        put(&b, i, static_cast<uint16_t>(0x3113 + 0x100 * i)); // instances 1 to 4
+    b[kObjects + 6] = 3;
+    fixChecksum(&b);
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(info.pathCount, 3);
+    for (uint8_t i = 0; i < 3; i++)
+        CHECK_EQ(info.paths[i].connectorInstance, i + 1);
+
+    b[kObjects + 6] = 9;
+    put16(&b, kObjects, 8 + 16 * 2 + 15); // two whole entries
+    fixChecksum(&b);
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(info.pathCount, 2);
+    put16(&b, kObjects, 8 + 16 * 3);
+    fixChecksum(&b);
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(info.pathCount, 3);
+    put16(&b, kObjects, 8); // no entry at all, but a whole header
+    fixChecksum(&b);
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(info.pathCount, 0);
+    put16(&b, kObjects, 7);
+    fixChecksum(&b);
+    CHECK(parse(b, &info) == VbiosError::BadTable);
+
+    // Offset 0 means no records. The table's own header would otherwise read as a DDC record: type 1, size 4.
+    b = synthetic(5);
+    put(&b, 0, 0x3113);
+    put16(&b, kObjects, 0x0401);
+    fixChecksum(&b);
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(info.paths[0].ddcRawId, 0);
+}
+
+TEST(vbios_record_lengths)
+{
+    const auto dp = [](const Bytes &list) {
+        Bytes b = synthetic(5);
+        std::memcpy(&b[kObjects + 0x40], list.data(), list.size());
+        fixChecksum(&b);
+        VbiosInfo info;
+        CHECK(parse(b, &info) == VbiosError::None);
+        return info.paths[0];
+    };
+    CHECK(dp({1, 3, 0x92, 0xff, 0}).hasDdc);                          // the shortest record of each type
+    CHECK(dp({2, 4, 3, 1, 0xff, 0}).hasHpd);
+    CHECK(!dp({2, 3, 3, 0xff, 0, 0}).hasHpd);
+    CHECK_EQ(dp({3, 4, 0x10, 0, 0xff, 0}).connectorCaps, 0x10);
+    CHECK_EQ(dp({3, 3, 0x10, 0xff, 0}).connectorCaps, 0);
+    CHECK_EQ(dp({4, 6, 0xa4, 0x1f, 0, 0, 0xff, 0}).maxSpeedMHz, 8100u);
+    CHECK_EQ(dp({4, 5, 0xa4, 0x1f, 0, 0xff, 0}).maxSpeedMHz, 0u);
+    CHECK(dp({9, 2, 1, 4, 0x92, 0, 0xff, 0}).hasDdc);                 // a record without a body is passed over
+    CHECK(!dp({0xff, 4, 0, 0, 1, 4, 0x92, 0, 0xff, 0}).hasDdc);       // the end mark ends the list whatever its size
+    CHECK(!dp({1, 4, 0x01, 0, 0xff, 0}).hasDdc);                      // bit 0 isn't the I2C mark
+    // A record that ends exactly with the table is whole.
+    Bytes b = synthetic(5);
+    put16(&b, kObjects + 8 + 2, 0x8c);
+    const Bytes last = {1, 4, 0x92, 0};
+    std::memcpy(&b[kObjects + 0x8c], last.data(), last.size()); // the table is 0x90 long
+    fixChecksum(&b);
+    VbiosInfo info;
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK(info.paths[0].hasDdc);
+    put16(&b, kObjects, 0x8f);
+    fixChecksum(&b);
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK(!info.paths[0].hasDdc);
+}
+
+// The optional tables: exact sizes, revisions, and a table that ends with the image.
+TEST(vbios_optional_tables)
+{
+    VbiosInfo info;
+    const auto changed = [&info](auto change) {
+        Bytes b = synthetic(5);
+        change(b);
+        CHECK(parse(b, &info) == VbiosError::None); // the sum is wrong, which only the caller cares about
+        return info;
+    };
+    CHECK_EQ(changed([](Bytes &b) { put16(&b, kFirmware, 16); }).bootupMemoryKHz, 100000u);
+    CHECK_EQ(changed([](Bytes &b) { put16(&b, kFirmware, 15); }).bootupEngineKHz, 0u);
+    for (const uint8_t revision : {uint8_t{2}, uint8_t{4}})
+        CHECK_EQ(changed([&](Bytes &b) { b[kFirmware + 2] = revision; }).firmwareRevision, 0u);
+    CHECK_EQ(changed([](Bytes &b) { put16(&b, kDce, 16); }).i2cRefclkKHz, 50000u);
+    CHECK_EQ(changed([](Bytes &b) { put16(&b, kDce, 15); }).dceRefclkKHz, 0u);
+    for (const uint8_t revision : {uint8_t{3}, uint8_t{5}})
+        CHECK_EQ(changed([&](Bytes &b) { b[kDce + 2] = revision; }).bootupDispclkKHz, 0u);
+    CHECK_EQ(changed([](Bytes &b) { b[kGpio + 2] = 1; }).gpioCount, 0);
+    CHECK_EQ(changed([](Bytes &b) { b[kGpio + 3] = 2; }).gpioCount, 0);
+
+    const size_t end = synthetic(5).size();
+    CHECK_EQ(changed([&](Bytes &b) {
+        std::memcpy(&b[end - 16], &b[kFirmware], 16);
+        put16(&b, end - 16, 16);
+        put16(&b, kMaster + 4 + 2 * 4, static_cast<uint16_t>(end - 16));
+    }).bootupMemoryKHz, 100000u);
+    CHECK_EQ(changed([&](Bytes &b) {
+        std::memcpy(&b[end - 16], &b[kDce], 16);
+        put16(&b, end - 16, 16);
+        put16(&b, kMaster + 4 + 2 * 27, static_cast<uint16_t>(end - 16));
+    }).i2cRefclkKHz, 50000u);
+
+    // The master list reaches exactly to the display engine's entry, or one byte less.
+    CHECK_EQ(changed([](Bytes &b) { put16(&b, kMaster, 4 + 2 * 28); }).dceRefclkKHz, 100000u);
+    CHECK_EQ(changed([](Bytes &b) { put16(&b, kMaster, 4 + 2 * 28 - 1); }).dceRefclkKHz, 0u);
+
+    // Two GPIO entries; what lies behind the table isn't a third one.
+    const VbiosInfo gpio = changed([](Bytes &b) { b[kGpio + 4 + 16 + 6] = 77; });
+    CHECK_EQ(gpio.gpioCount, 2);
+    CHECK(findVbiosGpio(gpio, 77) == nullptr);
+    CHECK(findVbiosGpio(gpio, 0) == nullptr); // the unused entries aren't searched
+    const VbiosInfo full = changed([](Bytes &b) {
+        put16(&b, kGpio, 4 + 8 * 40);
+        put16(&b, kMaster + 4 + 2 * 12, 0x800);
+        std::memcpy(&b[0x800], &b[kGpio], 4);
+        for (uint8_t i = 0; i < 40; i++)
+            b[0x804 + 8u * i + 6] = static_cast<uint8_t>(i + 1);
+    });
+    CHECK_EQ(full.gpioCount, kMaxVbiosGpios);
+    CHECK(findVbiosGpio(full, 32) != nullptr && findVbiosGpio(full, 33) == nullptr);
+}
+
+TEST(vbios_header_fields)
+{
+    VbiosInfo info;
+    const auto name = [&info](const char *text, size_t length) {
+        Bytes b = synthetic(5);
+        std::memset(&b[0x80], 0, 0x40);
+        std::memcpy(&b[0x80], text, length);
+        CHECK(parse(b, &info) == VbiosError::None);
+        return std::string(info.partNumber);
+    };
+    CHECK(name("A!~Z", 4) == "A!~Z"); // the first and last printing characters
+    CHECK(name("AB CD", 5) == "AB");
+    CHECK(name("AB\x7f" "CD", 5) == "AB");
+    CHECK(name("AB\x80" "CD", 5) == "AB");
+    Bytes b = synthetic(5);
+    b[0x2f] = 0; // no string by the header's own count
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(info.partNumber[0], 0);
+    b = synthetic(5);
+    put16(&b, 0x6e, 0); // no pointer: the image's first bytes aren't a name
+    b[0] = 0x55;
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(info.partNumber[0], 0);
+    b = synthetic(5);
+    put16(&b, 0x6e, static_cast<uint16_t>(b.size() - 1)); // the last byte of the image
+    b[b.size() - 1] = 'Q';
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(std::strcmp(info.partNumber, "Q"), 0);
+
+    b = synthetic(5);
+    b[0xc0] = 'X'; // not a PCI data structure
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(info.pciVendor, 0);
+    b = synthetic(5);
+    put16(&b, 0x18, static_cast<uint16_t>(b.size() - 8)); // ends with the image
+    std::memcpy(&b[b.size() - 8], "PCIR\x02\x10\xcd\xab", 8);
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK(info.pciVendor == 0x1002 && info.pciDevice == 0xabcd);
+    put16(&b, 0x18, static_cast<uint16_t>(b.size() - 7));
+    std::memcpy(&b[b.size() - 7], "PCIR\x02\x10\xcd", 7);
+    CHECK(parse(b, &info) == VbiosError::None);
+    CHECK_EQ(info.pciVendor, 0);
+
+    b = synthetic(5);
+    b[2] = 0; // no size
+    CHECK(parse(b, &info) == VbiosError::TooShort);
+    b = synthetic(5);
+    put16(&b, 0x48, 0);
+    std::memcpy(&b[4], "ATOM", 4); // no header pointer, even if the bytes would fit
+    CHECK(parse(b, &info) == VbiosError::NoAtomHeader);
+    b = synthetic(5);
+    const size_t at = b.size() - 0x24; // the header ends with the image
+    std::memcpy(&b[at], &b[kRom], 0x24);
+    put16(&b, 0x48, static_cast<uint16_t>(at));
+    CHECK(parse(b, &info) == VbiosError::None);
+    put16(&b, 0x48, static_cast<uint16_t>(at + 1));
+    std::memcpy(&b[at + 5], "ATOM", 4);
+    CHECK(parse(b, &info) == VbiosError::NoAtomHeader);
+}
+
+// Offset 0 means "no table". In an image this large the signature 55 AA would read as a table of 0xaa55 bytes.
+TEST(vbios_offset_zero_is_no_table)
+{
+    Bytes b = synthetic(5);
+    b.resize(0x10000, 0);
+    b[2] = static_cast<uint8_t>(b.size() / 512);
+    VbiosInfo info;
+    CHECK(parse(b, &info) == VbiosError::None);
+    Bytes bad = b;
+    put16(&bad, kMaster + 4 + 2 * 22, 0);
+    CHECK(parse(bad, &info) == VbiosError::BadTable); // and not a table of an unknown revision
+    bad = b;
+    put16(&bad, kRom + 0x20, 0);
+    CHECK(parse(bad, &info) == VbiosError::BadTable);
+}
+
+TEST(vfct_header)
+{
+    const Bytes a = synthetic(5), t = vfct({a}, {0x1111});
+    const uint8_t *image = nullptr;
+    size_t length = 0;
+    CHECK(findVfctImage(t.data(), t.size(), 0x1002, 0x1111, &image, &length));
+    for (size_t i = 0; i < 4; i++) { // each letter of the signature
+        Bytes bad = t;
+        bad[i] ^= 0x20;
+        CHECK(!findVfctImage(bad.data(), bad.size(), 0x1002, 0x1111, &image, &length));
+    }
+    for (const size_t size : {size_t{0}, size_t{1}, size_t{4}, size_t{0x4b}}) {
+        const Bytes cut(t.begin(), t.begin() + static_cast<long>(size)); // ASan sees a read past the end
+        CHECK(!findVfctImage(cut.data(), cut.size(), 0x1002, 0x1111, &image, &length));
+    }
+    // An empty entry for the same device is passed over for the real one behind it.
+    Bytes empty(0x4c + 28, 0);
+    std::memcpy(empty.data(), t.data(), 0x4c);
+    put16(&empty, 0x4c + 12, 0x1002);
+    put16(&empty, 0x4c + 14, 0x1111);
+    empty.insert(empty.end(), t.begin() + 0x4c, t.end());
+    put32(&empty, 4, static_cast<uint32_t>(empty.size()));
+    CHECK(findVfctImage(empty.data(), empty.size(), 0x1002, 0x1111, &image, &length));
+    CHECK_EQ(length, a.size());
+    // The table's own length is the limit, also when more bytes follow.
+    Bytes shorter = t;
+    put32(&shorter, 4, static_cast<uint32_t>(0x4c + 28 + a.size() - 1));
+    CHECK(!findVfctImage(shorter.data(), shorter.size(), 0x1002, 0x1111, &image, &length));
+    put32(&shorter, 4, static_cast<uint32_t>(0x4c + 28 + a.size()));
+    CHECK(findVfctImage(shorter.data(), shorter.size(), 0x1002, 0x1111, &image, &length));
+}
+
 // The two fixed-size arrays are full exactly at their limits.
 TEST(vbios_output_limits)
 {
