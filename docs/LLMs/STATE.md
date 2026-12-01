@@ -12,7 +12,8 @@ Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet
 | RB-0007 25G241 display path facts (#16) | `docs/LLMs/re/RB-0007-display-path-25G241.md` | done |
 | ADR-0001 display driver (#16) | `docs/LLMs/decisions/ADR-0001-display-driver.md` | proposed; Fable review pending; owner decision points sent |
 | Bridge task 0006 (HDMI HDR@240 4:2:2, measured bpc, GravityMark repeats) | control plane `tools/bridge/inbox/0006` | drafted by this Lead; the owner decides when |
-| RB-0004c/RB-0004d (queued by the Orchestrator) | issues #3, #4 | next |
+| RB-0004c (#3): Apple's X6000 bundle and the Raphael iGPU | `docs/LLMs/re/RB-0004c-x6000-assumptions.md` | done: no honest ASIC identity, XL effort; not recommended |
+| RB-0004d (#4): FairPlay requirements | `docs/LLMs/re/RB-0004d-fairplay-requirements.md` | part 1 done (desk research, hypotheses, matrix); Step 0 is an owner playback checklist, steps 1–2 are boots |
 
 ## Facts that change the plan
 - [V] IOGraphicsFamily and IOAcceleratorFamily2 are in the **system** KC; OpenCore injects against the **boot** KC only. So "RyzentoshGPU.kext in EFI/OC/Kexts" cannot be an IOFramebuffer/IOAccelerator subclass by normal linking. Options (a) EFI-only with a runtime class, (b) auxiliary KC, (c) split: **owner decision**, see ADR-0001 decision 1. EFI-END-STATE is provisional until then.
@@ -22,9 +23,8 @@ Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet
 
 ## Next step (exact)
 1. Apply the Fable reviews of ADR-0001/RB-0007 and PR #18; send the results to the Orchestrator.
-2. RB-0004c (issue #3, scoped to the Raphael iGPU by the gate in RB-0004bc): which ASIC assumptions in Apple's AMD user-space drivers block gfx1036.
-3. RB-0004d (issue #4): what AMFI relaxation breaks in FairPlay, research only.
-4. File M1 issues (ADR-0001 decision 9 rungs, FRL rate selection, VBIOS parser, IP discovery probe); wait for the owner on ADR-0001 before any kext.
+2. RB-0004d Step 0 (owner playback checklist, no boot) when the owner has time; no code depends on it.
+3. File M1 issues (ADR-0001 decision 9 rungs, FRL rate selection, VBIOS parser, IP discovery probe); wait for the owner on ADR-0001 before any kext.
 
 ## Rules for resuming
 - No kext build, load, ESP write or reboot without the Orchestrator. EDID bytes and serials never enter the repo. The captures in `logs-local/bridge/0005` are read-only and private.
