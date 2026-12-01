@@ -141,8 +141,9 @@ TEST(ground_truth_hdmi_links)
             const HdmiLinkPlan p = planHdmiLink(sink, m->timing, l.hdr ? 10 : 8);
             const HdmiMode expected = l.frlRate != 0 ? HdmiMode::Frl : l.tmdsScrambled ? HdmiMode::TmdsScrambled : HdmiMode::Tmds;
             rows++;
+            CHECK(p.ok);
             CHECK(p.mode == expected);
-            CHECK_EQ(p.ok, expected != HdmiMode::Frl); // FRL rates aren't chosen yet
+            CHECK_EQ(static_cast<int>(p.mode == HdmiMode::Frl ? p.frl : FrlRate::None), l.frlRate);
         }
     }
     CHECK_EQ(rows, 60);

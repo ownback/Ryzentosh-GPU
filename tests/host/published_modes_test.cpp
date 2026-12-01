@@ -46,6 +46,7 @@ PublishPolicy hdmi(const DisplayInfo &info)
     PublishPolicy p{};
     p.transport = Transport::Hdmi;
     p.hdmiHdrMaxHz = 120;
+    p.hdmiHdrMaxFrl = FrlRate::R6x3;
     p.hdmi = hdmiSink(info);
     return p;
 }
@@ -380,16 +381,41 @@ TEST(published_hdmi_reference)
     checkConsistent(*p);
     CHECK(!p->vrr); // CoreDisplay keeps HDMI VRR off
     CHECK(p->hdr10);
-    // TMDS up to 600 Mcsc: 1440p120 and 1440p144 at 8 bpc. 1440p240 needs FRL, which is not planned yet.
     CHECK(find(*p, 1440, 120, ModeVariant::Fixed) != nullptr);
-    CHECK(find(*p, 1440, 240, ModeVariant::Fixed) == nullptr);
-    // 1440p120 at 10 bpc is 622 Mcsc: FRL as well. 1080p120 HDR fits in TMDS.
-    CHECK(find(*p, 1440, 120, ModeVariant::Hdr10) == nullptr);
+    CHECK(find(*p, 1440, 240, ModeVariant::Fixed) != nullptr); // FRL 8G x4
+    CHECK(find(*p, 2160, 120, ModeVariant::Fixed) != nullptr); // FRL 8G x4
+    CHECK(find(*p, 1440, 120, ModeVariant::Hdr10) != nullptr); // FRL 6G x3
     CHECK(find(*p, 1440, 60, ModeVariant::Hdr10) != nullptr);
     CHECK(find(*p, 1080, 120, ModeVariant::Hdr10) != nullptr);
-    CHECK_EQ(p->limits.maxPixelClockHz <= 600000000u, true);
+    CHECK(find(*p, 1440, 240, ModeVariant::Hdr10) == nullptr); // above the HDR ceiling
 
-    // Scrambling needs SCDC: without it only modes up to 340 Mcsc remain.
+    // The caller lowers the FRL limit to what the cable carries: 4K120 HDR needs 10G x4, 4K120 SDR 8G x4.
+    PublishPolicy cable = hdmi(*info);
+    CHECK(find(*p, 2160, 120, ModeVariant::Hdr10) == nullptr); // 10G x4 is above the 6G x3 ceiling for HDR
+    cable.hdmiHdrMaxFrl = FrlRate::R10x4;
+    CHECK(find(*publish(*info, cable), 2160, 120, ModeVariant::Hdr10) != nullptr); // only the ceiling kept it out
+    cable.hdmiHdrMaxFrl = FrlRate::R8x4;
+    CHECK(find(*publish(*info, cable), 2160, 120, ModeVariant::Hdr10) == nullptr);
+    cable.hdmiHdrMaxFrl = FrlRate::None;
+    const auto onlyTmds = publish(*info, cable);
+    CHECK(find(*onlyTmds, 1440, 120, ModeVariant::Hdr10) == nullptr); // needs 6G x3
+    CHECK(find(*onlyTmds, 1440, 60, ModeVariant::Hdr10) != nullptr);  // TMDS
+    CHECK(find(*onlyTmds, 1440, 120, ModeVariant::Fixed) != nullptr); // the ceiling is for HDR only
+    cable = hdmi(*info);
+    cable.hdmi.maxFrl = FrlRate::R8x4;
+    auto c = publish(*info, cable);
+    CHECK(find(*c, 2160, 120, ModeVariant::Hdr10) == nullptr);
+    CHECK(find(*c, 2160, 120, ModeVariant::Fixed) != nullptr);
+
+    // Without FRL the TMDS modes remain: 1440p120 at 10 bpc is 622 Mcsc, 1440p120 at 8 bpc is 498.
+    cable.hdmi.maxFrl = FrlRate::None;
+    c = publish(*info, cable);
+    CHECK(c->limits.maxPixelClockHz <= 600000000u);
+    CHECK(find(*c, 1440, 120, ModeVariant::Fixed) != nullptr);
+    CHECK(find(*c, 1440, 120, ModeVariant::Hdr10) == nullptr);
+    CHECK(find(*c, 1440, 240, ModeVariant::Fixed) == nullptr);
+
+    // Scrambling and FRL need SCDC: without it only modes up to 340 Mcsc remain.
     PublishPolicy noScdc = hdmi(*info);
     noScdc.hdmi.scdc = false;
     CHECK(publish(*info, noScdc)->limits.maxPixelClockHz <= 340000000u);
@@ -526,10 +552,11 @@ TEST(ground_truth_published_modes)
     CHECK(parseEdid(tmds.data(), tmds.size(), 0, info.get()) == EdidError::None);
     p = publish(*info, hdmi(*info));
     checkConsistent(*p);
-    CHECK_EQ(count(*p, ModeVariant::Fixed), 27); // of 30; the other 3 need FRL
-    CHECK_EQ(count(*p, ModeVariant::Hdr10), 22);
+    CHECK_EQ(count(*p, ModeVariant::Fixed), 30);
+    CHECK_EQ(count(*p, ModeVariant::Hdr10), 23); // 144 and 240 Hz exceed the HDR rate ceiling, 4K above 6G x3 the FRL one
     CHECK(!p->vrr && p->hdr10);
-    CHECK(find(*p, 1440, 240, ModeVariant::Fixed) == nullptr); // needs FRL (issue #21)
+    CHECK(find(*p, 1440, 240, ModeVariant::Fixed) != nullptr);
+    CHECK(find(*p, 1440, 240, ModeVariant::Hdr10) == nullptr);
     CHECK(find(*p, 1440, 120, ModeVariant::Fixed) != nullptr);
 
     // The motherboard HDMI port sees the same monitor and offers the same modes.
