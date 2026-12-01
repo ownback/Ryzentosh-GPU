@@ -18,7 +18,7 @@ Status: **part 1 done 2026-12-01** (desk research, no boot, no test). Issue ownb
 - `csr-active-config` 0x0A03; boot-args `-v keepsyms=1 debug=0x100 pci=0x8000000 amtk_awdl_offchan=0 ipc_control_port_options=0 phxdebug=1`; no `amfi=` argument today. AMFIPass and VermilionTrust are the live relaxations (RB-0004a §5).
 - `fairplayd` (from CoreFP) and `fairplaydeviceidentityd` start on demand after login on the 2026-12-01 boot and were in "running" state; no error line from them appears in the default-level log of this boot (`log show`, only launch lines and xpc registration). **That proves only that the daemons launch, not that any key request succeeds.**
 - No T2 (`system_profiler SPiBridgeDataType` is empty, no bridge). No SEP service (RB-0003f).
-- The FairPlay-related daemons are Apple platform binaries; the AMFI relaxations that exist affect *loading of third-party code into LV-enforced processes* (RB-0004a §2). Whether any such process takes part in FairPlay playback is the first thing to measure. [I] Playback processes that use the GPU decode path run in VTDecoderXPCService, WindowServer and the app; WindowServer is one of the six LV-enforced processes and loads the Metal bundle here.
+- [V] `codesign -dv`: `fairplayd` and `fairplaydeviceidentityd` carry a platform identifier (Apple platform binaries). The AMFI relaxations that exist affect *loading of third-party code into LV-enforced processes* (RB-0004a §2). Whether any such process takes part in FairPlay playback is the first thing to measure. [I] Playback processes that use the GPU decode path run in VTDecoderXPCService, WindowServer and the app; WindowServer is one of the six LV-enforced processes and loads the Metal bundle here.
 
 ## 3. Working hypotheses (to be separated by tests)
 
