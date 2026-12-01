@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 using namespace rgpu;
 
@@ -177,6 +178,11 @@ TEST(hdr_values_saturate_and_default)
     m = hdrMetadataForDisplay(info, Eotf::Pq);
     CHECK_EQ(m.minMasteringTenThousandthNits, 65535);
     CHECK_EQ(m.maxFrameAverageNits, 65535);
+    // Below one unit the minimum is cut, not rounded.
+    for (const auto &[micro, units] : {std::pair<uint32_t, int>{0, 0}, {49, 0}, {50, 0}, {99, 0}, {100, 1}, {199, 1}, {200, 2}}) {
+        info.hdr.minLuminanceMicroNits = micro;
+        CHECK_EQ(hdrMetadataForDisplay(info, Eotf::Pq).minMasteringTenThousandthNits, units);
+    }
     info.hdr.minLuminanceMicroNits = 6553400;
     m = hdrMetadataForDisplay(info, Eotf::Pq);
     CHECK_EQ(m.minMasteringTenThousandthNits, 65534);

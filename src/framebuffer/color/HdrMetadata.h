@@ -24,13 +24,14 @@ struct HdrMetadata {
 };
 
 // Metadata for content mastered to this display: BT.2020 with a D65 white point and the luminances its EDID states.
+// The caller checks that the display accepts the EOTF (supportsHdr10).
 HdrMetadata hdrMetadataForDisplay(const DisplayInfo &info, Eotf eotf);
 
 constexpr size_t kHdrPayloadSize = 26;
 constexpr size_t kHdmiHdrPacketSize = 3 + 1 + kHdrPayloadSize; // header, checksum, payload
 constexpr size_t kDpHdrSdpSize = 4 + 32;                       // header bytes, data bytes
 
-// HB0..HB2, the checksum, then the payload.
+// HB0..HB2, the checksum, then the payload. `out` has room for the whole packet, here and below.
 void buildHdmiHdrInfoframe(const HdrMetadata &m, uint8_t out[kHdmiHdrPacketSize]);
 
 // HB0..HB3, then 32 data bytes. The packet carries no checksum of its own.
