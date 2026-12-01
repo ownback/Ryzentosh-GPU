@@ -5,8 +5,8 @@
 CXX      ?= clang++
 BUILD    := build
 SRCS     := $(wildcard src/framebuffer/edid/*.cpp src/framebuffer/link/*.cpp)
-HDRS     := $(wildcard src/framebuffer/*/*.h tests/host/*.h)
-TESTS    := $(wildcard tests/host/*.cpp)
+HDRS     := $(wildcard src/framebuffer/*/*.h tests/host/*.h tools/edidtool/*.h)
+TESTS    := $(wildcard tests/host/*.cpp) tools/edidtool/linux_capture.cpp
 WARN     := -Wall -Wextra -Werror -Wshadow
 STRICT   := $(WARN) -Wconversion -Wsign-conversion -fno-exceptions -fno-rtti -Wframe-larger-than=1024
 STD      := -std=gnu++17
@@ -49,8 +49,8 @@ kextcheck: $(KEXT_OBJS)
 analyze: $(SRCS) $(HDRS)
 	$(CXX) $(STD) --analyze -Xclang -analyzer-werror -Xclang -analyzer-output=text $(SRCS)
 
-$(BUILD)/edid-modes: $(SRCS) tools/edidtool/edid_modes.cpp $(HDRS) | $(BUILD)
-	$(CXX) $(STD) $(WARN) -O2 -g $(SRCS) tools/edidtool/edid_modes.cpp -framework IOKit -framework CoreFoundation \
+$(BUILD)/edid-modes: $(SRCS) tools/edidtool/edid_modes.cpp tools/edidtool/linux_capture.cpp $(HDRS) | $(BUILD)
+	$(CXX) $(STD) $(WARN) -O2 -g $(SRCS) tools/edidtool/edid_modes.cpp tools/edidtool/linux_capture.cpp -framework IOKit -framework CoreFoundation \
 	  -framework CoreGraphics -o $@
 
 # Our mode lists, HDR and VRR next to what Linux reported for the same monitor.
