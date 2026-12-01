@@ -30,7 +30,7 @@ kmutil inspect -B /System/Library/KernelCollections/SystemKernelExtensions.kc --
 - [V] `man kmutil` (25G241): the system KC is "loaded after boot" and "prelinked against the boot kext collection"; the auxiliary KC is "prelinked against the boot kext collection and, if present, the system kext collection" and is loaded at boot by kernelmanagerd, "which allows all of the kexts in the collection to match and load"; as of macOS 11 a kext is only loadable once it is in the auxiliary KC and the system rebooted.
 - [V] `/System/Library/Extensions/IOGraphicsFamily.kext` holds only `Info.plist`, `iogdiagnose` and signature files; the kext binary is only in the KC. So OpenCore's `Kernel/Force` cannot take it from disk [I], and nobody can ship a copy of it.
 - [V] OpenCore's kext injection resolves a kext's `OSBundleLibraries` against the prelinked/boot collection only. In KC mode it skips a **missing** dependency with a debug message (OpenCorePkg ebea8248, `Library/OcAppleKernelLib/PrelinkedKext.c:1052-1068`); then symbols the kext imports from it stay unresolved and the link fails ("any actual problems will be found during linking", same file). RedNavi (BSD-3-Clause, 764980ed, `docs/DP_BRINGUP.md`) hit that as `Prelinked injection … Invalid Parameter`. The inner error is the unresolved symbol (`Symbol … was unresolved`, EFI_LOAD_ERROR), which the caller reports as Invalid Parameter. The kext is dropped and the boot goes on, so the failure is silent apart from the OpenCore log.
-- [I] An auxiliary KC kext also cannot import symbols from an OpenCore-injected kext: kmutil links it against the KCs on disk, and the injected kext is not in them. A runtime interface between the two is needed (section 5).
+- [I] An auxiliary KC kext also cannot import symbols from an OpenCore-injected kext: kmutil links it against the KCs on disk, and the injected kext is not in them. A runtime interface between the two is needed (ADR-0001 Decision 1, option (c)).
 
 **So: a kext injected by OpenCore from `EFI/OC/Kexts` can use IOPCIFamily, IOSurface and the kernel KPIs, but cannot be linked as a subclass of `IOFramebuffer`, `IOAccelerator`, `IOAccelerator2` or an IOAudioFamily class.**
 
@@ -91,7 +91,7 @@ Vermilion's findings about VRR and HDR (study-only facts on the same machine) ag
 The aux KC is loaded 17 to 22 ms after the system KC in the same thread. "Marked as loadable" is the kernel's answer to the `phxboot` job's explicit `kmutil load` (`setAuxKCBundleAvailable`), not the KC's own arrival. (Reviewer's table; three rows re-checked by the author.)
 
 ## 5. What was not established
-- How kernelmanagerd orders loading the auxiliary KC against IOKit matching and `IOKitWaitQuiet`. Timing on this machine was measured in six boots (ADR-0001 Decision 1); the mechanism behind it is not established.
+- How kernelmanagerd orders loading the auxiliary KC against IOKit matching and `IOKitWaitQuiet`. Timing on this machine was measured in six boots (§4); the mechanism behind it is not established.
 - Whether IONDRV's attach can be undone later (terminate) without a black screen.
 - The exact meaning of the sink-side bits used by `SupportsHDRMode`.
 - Anything at boot with no framebuffer at all (black from which point).
@@ -102,7 +102,7 @@ The aux KC is loaded 17 to 22 ms after the system KC in the same thread. "Marked
 | What | Value | Source |
 |---|---|---|
 | NVRAM | `phxfb-squat` = 1 (stays set: the daemon logs that macOS can't clear it because of OpenCore's DisableVariableWrite) | `nvram -p`, `/var/log/phxboot.log` |
-| dGPU (`VGA@0` in ioreg) | `PhxFBSquatter` (VermilionBoot, EFI-injected; `OSBundleRequired` Root, category `IOFramebuffer`, score 30000, `IONameMatch` `display`, PCI id match) holds the category; `!registered`, no child | `ioreg -l` |
+| dGPU (`VGA@0` in ioreg) | `PhxFBSquatter` (VermilionBoot, EFI-injected; `OSBundleRequired` Root, category `IOFramebuffer`, score 30000, `IONameMatch` `display`, PCI id match) holds the category; `!registered`, no child | `ioreg -l`; `OSBundleRequired` from its Info.plist [O], EFI-injected from `kmutil showloaded` |
 | Framebuffer | `PhxAMDFB` (VermilionAccel, auxiliary KC) on a `PhxDisplay` nub that NMXAccel publishes; `IONDRVFramebuffer` has 0 instances | `ioreg -l` |
 | When the screen appears | after the boot daemon's bring-up, claim and display arm, ~14 s after WindowServer started; Vermilion's docs: dark until then | daemon log, unified log; [O] Vermilion notes |
 
