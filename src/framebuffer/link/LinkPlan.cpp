@@ -176,7 +176,7 @@ HdmiLinkPlan planHdmiLink(const HdmiSink &sink, const Timing &timing, uint8_t bi
     HdmiLinkPlan plan{};
     if (!planable(timing, bitsPerComponent))
         return plan;
-    plan.tmdsCharacterHz = timing.pixelClockHz * bitsPerComponent / 8u;
+    plan.tmdsCharacterHz = (timing.pixelClockHz * bitsPerComponent + 7u) / 8u; // up: a fraction above a limit is above it
     plan.payloadBps = timing.pixelClockHz * 3u * bitsPerComponent;
     if (plan.tmdsCharacterHz <= static_cast<uint64_t>(sink.maxTmdsMHz) * 1000000u) {
         const bool scrambled = plan.tmdsCharacterHz > 340000000u; // HDMI 2.0 requires scrambling, set up through SCDC

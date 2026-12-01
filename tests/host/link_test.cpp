@@ -146,6 +146,15 @@ TEST(hdmi_links_match_linux)
     }
 }
 
+// A display that declares no TMDS limit gets single-link DVI's 165 MHz.
+TEST(hdmi_default_tmds_limit)
+{
+    auto info = std::make_unique<DisplayInfo>();
+    CHECK_EQ(hdmiSink(*info).maxTmdsMHz, 165);
+    info->hdmi.maxTmdsMHz = 170;
+    CHECK_EQ(hdmiSink(*info).maxTmdsMHz, 170);
+}
+
 TEST(hdmi_planner_says_no)
 {
     // HDMI 1.4: 300 MHz TMDS, no HDMI Forum block. 1440p144 (594 MHz) must not be offered, even though it looks like FRL.
@@ -261,6 +270,9 @@ TEST(frl_rules)
     none.pixelClockHz = 0;
     CHECK(!frlFits(FrlRate::R12x4, none, 8, 0).ok);
     none = uhd60;
+    none.hActive = 0;
+    CHECK(!frlFits(FrlRate::R12x4, none, 8, 0).ok);
+    none = uhd60;
     none.interlaced = true;
     CHECK(!frlFits(FrlRate::R12x4, none, 8, 0).ok);
     CHECK(!frlFits(FrlRate::R12x4, uhd60, 9, 0).ok);
@@ -268,7 +280,7 @@ TEST(frl_rules)
     CHECK(!frlFits(static_cast<FrlRate>(7), uhd60, 8, 0).ok);
 }
 
-// The fastest clock each rule allows, and that the next one up is refused. The numbers were computed with exact fractions
+// The fastest clock a rule allows, and that the next one up is refused. The numbers were computed with exact fractions
 // in a separate script, not with frlFits. 192,000 audio packets a second everywhere.
 TEST(frl_rule_edges)
 {
@@ -295,6 +307,14 @@ TEST(frl_rule_edges)
         // The blanking's own time. Nothing else refuses these before 501,542,707 and 1,337,447,218 Hz.
         {FrlRate::R3x3, 320, 280, 8, 486741814, 160, 501542706},
         {FrlRate::R6x4, 320, 280, 8, 1297341206, 160, 1337447217},
+        // 1366 pixels at 12 bpc are 2049 tri-bytes, 3073.5 characters. Counted as 3073, 468,503,838 Hz would fit.
+        {FrlRate::R6x3, 1366, 160, 12, 468359283, 170, 468503838},
+        // 400 tri-bytes may be borrowed, 401 may not. Nothing else refuses the next clock.
+        {FrlRate::R6x4, 3840, 560, 10, 749574919, 400, 749574920},
+        // The faster rates.
+        {FrlRate::R8x4, 2560, 160, 10, 961626272, 136, 961626273},
+        {FrlRate::R10x4, 2560, 160, 10, 1202032840, 136, 1202032841},
+        {FrlRate::R12x4, 2560, 160, 10, 1442439408, 136, 1442439409},
     };
     for (const auto &r : rows) {
         Timing t = synthetic::timing(100000, r.hActive, 8, 8, static_cast<uint16_t>(r.hActive + r.hBlank), 1440, 3, 5, 1481, true, false);
@@ -307,6 +327,20 @@ TEST(frl_rule_edges)
             CHECK(!frlFits(r.rate, t, r.bpc, kFrlAudioPacketsPerSecond).ok);
         }
     }
+}
+
+// At 390,390,000 Hz this line takes exactly one audio packet, at 1 Hz less a second one, and the blanking holds one.
+TEST(frl_audio_packets_round_up)
+{
+    Timing t = synthetic::timing(390390, 1946, 8, 8, 2010, 1440, 3, 5, 1481, true, false);
+    CHECK(frlFits(FrlRate::R6x3, t, 8, kFrlAudioPacketsPerSecond).ok);
+    t.pixelClockHz--;
+    CHECK(!frlFits(FrlRate::R6x3, t, 8, kFrlAudioPacketsPerSecond).ok);
+    CHECK(frlFits(FrlRate::R6x3, t, 8, 0).ok);
+    // The planner counts the audio: this mode would fit 6G x3 without it.
+    t = synthetic::timing(400000, 2560, 8, 8, 2624, 1440, 3, 5, 1481, true, false);
+    CHECK(frlFits(FrlRate::R6x3, t, 8, 0).ok);
+    CHECK(!planHdmiLink(HdmiSink{300, true, FrlRate::R12x4}, t, 8).ok);
 }
 
 TEST(frl_depths)
@@ -330,6 +364,22 @@ TEST(frl_starts_at_the_slowest_rate)
     CHECK(!planHdmiLink(only3, rate1440(497750, 1525), 8).ok); // needs 6G x3
 }
 
+TEST(frl_ends_at_the_fastest_rate)
+{
+    HdmiSink sink{600, true, FrlRate::R12x4};
+    const Timing uhd120 = synthetic::timing(1188000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true);
+    const HdmiLinkPlan plan = planHdmiLink(sink, uhd120, 12);
+    CHECK(plan.ok);
+    CHECK_EQ(static_cast<int>(plan.frl), static_cast<int>(FrlRate::R12x4));
+    CHECK_EQ(plan.frlBorrowed, 174);
+    CHECK(!planHdmiLink(sink, uhd120, 16).ok); // would have to borrow more than 400
+    sink.maxFrl = FrlRate::R10x4;
+    CHECK(!planHdmiLink(sink, uhd120, 12).ok);
+    sink.maxFrl = static_cast<FrlRate>(255); // no such rate: the search ends at 12G x4
+    CHECK(planHdmiLink(sink, uhd120, 12).frl == FrlRate::R12x4);
+    CHECK(!planHdmiLink(sink, uhd120, 16).ok);
+}
+
 // The sink's TMDS maximum is inclusive, and scrambling starts above 340 Mcsc (HDMI 2.0), not at it.
 TEST(tmds_limits_are_inclusive)
 {
@@ -348,6 +398,10 @@ TEST(tmds_limits_are_inclusive)
     CHECK(plan(hdmi20, 340000001, 8).ok && plan(hdmi20, 340000001, 8).mode == HdmiMode::TmdsScrambled);
     CHECK(plan(hdmi20, 600000000, 8).ok && plan(hdmi20, 600000000, 8).mode == HdmiMode::TmdsScrambled);
     CHECK(!plan(hdmi20, 600000001, 8).ok);
+    // At 12 bpc, 226,666,667 Hz are half a hertz above 340 Mcsc.
+    CHECK(plan(hdmi20, 226666666, 12).mode == HdmiMode::Tmds);
+    CHECK(plan(hdmi20, 226666667, 12).mode == HdmiMode::TmdsScrambled);
+    CHECK_EQ(plan(hdmi20, 226666667, 12).tmdsCharacterHz, 340000001u);
     const HdmiSink unscrambled{600, false, FrlRate::None};
     CHECK(plan(unscrambled, 340000000, 8).ok);
     CHECK(!plan(unscrambled, 340000001, 8).ok);

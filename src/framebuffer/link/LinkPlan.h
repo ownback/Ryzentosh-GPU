@@ -61,7 +61,7 @@ struct HdmiLinkPlan {
     HdmiMode mode;
     FrlRate frl;                // the slowest rate that fits; meaningful for HdmiMode::Frl when ok
     uint16_t frlBorrowed;       // tri-bytes moved from the blanking to the active period
-    uint64_t tmdsCharacterHz; // the TMDS character rate the mode would need
+    uint64_t tmdsCharacterHz; // the TMDS character rate the mode would need, rounded up
     uint64_t payloadBps;      // uncompressed video payload, blanking included
 };
 

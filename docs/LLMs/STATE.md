@@ -7,7 +7,7 @@ Research + first host code (M1.0/M1.2/M1.3a). Nothing is built or loaded as a ke
 
 | Item | Where | State |
 |---|---|---|
-| CI on main | run 46657071279 (#27) | Attempt 1 had no runner: the job was never picked up (0 steps). No code was involved. Re-run 2026-12-01 |
+| CI on main | run 46657071279 (#27) | Attempt 1 had no runner: the job was never picked up (0 steps). No code was involved. Attempt 2 (2026-12-01): **success** |
 | EDID/CTA/DisplayID parser, mode list, link planner, host tests (#17) | PR #18, squash 2d3cb13 on main | **merged 2026-12-01**; #17 closed |
 | RB-0006 display ground truth (#15), RB-0007 25G241 facts (#16), ADR-0001, RB-0004c/d, RB-0008, FairPlay checklist | PR #19 (docs, draft, head 998e088), branch `research/m1-display-adr` (#19) | Fable: "**ready for 64a6fde**" = fit to be shown to the owner as "Decision 1 is not ready for a decision". Its head needs a check as a whole before a merge. **Stays draft: the owner sees it first** |
 | PR #24 (#20) VRR/HDR10 variants, Apple timing structures, follow-ups of #18 | squash d0f3689 on main | **merged 2026-12-01**; #20 closed. `feat/20-timing-twins` may be deleted. Its mode IDs had a real defect (#28), fixed in #26 |
@@ -18,7 +18,7 @@ Research + first host code (M1.0/M1.2/M1.3a). Nothing is built or loaded as a ke
 
 ## Follow-up issues (this Lead, from 2026-12-01 late, in this order)
 ### #29 FRL tests and hardening
-PR on `fix/29-frl-tests`: every rule named in the issue has a test that fails on its mutation; the blanking-time rule decides for narrow lines, so it stays; both roundings of the blanking are intended (conservative, as in Linux).
+PR on `fix/29-frl-tests`: every rule named in the issue and the ones its Fable check found next to them have a test that fails on its mutation; the blanking-time rule decides for narrow lines, so it stays; both roundings of the blanking are intended (conservative, as in Linux).
 
 ### #32 VBIOS assumptions and tests
 Next.
