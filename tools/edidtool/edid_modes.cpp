@@ -32,7 +32,7 @@ namespace {
 constexpr uint16_t kProductVrrFloor = 60; // owner's wish; the display's own minimum is printed next to it
 
 // The reference monitor's DPCD (bridge 0005, A-dgpu-dp/link-caps.txt). A driver reads it over AUX.
-constexpr DpSink kReferenceDpSink = {DpRate::Hbr3, 4, true, true, 0x0f, 340, 2560, 12};
+constexpr DpSink kReferenceDpSink = {DpRate::Hbr3, 4, true, true, 0x3b, 340, 2560, 12};
 
 bool color() { return isatty(STDOUT_FILENO) != 0; }
 const char *bold() { return color() ? "\033[1m" : ""; }
@@ -71,14 +71,12 @@ std::string linkText(const DisplayInfo &info, Transport transport, const Timing 
         const DpLinkPlan p = planDpLink(kReferenceDpSink, t, bpc);
         return p.ok ? dpText(static_cast<int>(p.rate), p.lanes, p.dsc) : "no link";
     }
-    switch (planHdmiLink(hdmiSink(info), t, bpc).mode) {
-    case HdmiMode::Tmds: return "TMDS";
-    case HdmiMode::TmdsScrambled: return "TMDS scrambled";
-    case HdmiMode::Frl: break;
-    }
+    const HdmiLinkPlan p = planHdmiLink(hdmiSink(info), t, bpc);
+    if (p.mode != HdmiMode::Frl)
+        return !p.ok ? "no link" : p.mode == HdmiMode::Tmds ? "TMDS" : "TMDS scrambled";
     if (isFrl)
         *isFrl = true;
-    return "FRL";
+    return "FRL, not planned";
 }
 
 std::string linuxLinkText(const capture::LinuxLink &l)
@@ -94,7 +92,7 @@ bool linksAgree(const DisplayInfo &info, Transport transport, const Timing &t, c
 {
     bool frl = false;
     const std::string ours = linkText(info, transport, t, l.hdr ? 10 : 8, &frl);
-    return frl ? l.frlRate != 0 : ours == linuxLinkText(l);
+    return !frl && ours == linuxLinkText(l); // an FRL row agrees only once the rate is planned (issue #21)
 }
 
 const char *vrrSourceName(VrrSource s)
@@ -183,7 +181,13 @@ void printModes(const DisplayInfo &info, Transport transport, const ModeList &li
             });
             const capture::LinuxLink *l = links ? findLink(*links, m.timing) : nullptr;
             const bool agree = l && linksAgree(info, transport, m.timing, *l);
-            std::printf("  %s%-13s%s", listed ? green() : dim(), listed ? "same timing" : "other sync", reset());
+            const bool otherSync = std::any_of(linuxModes->begin(), linuxModes->end(), [&m](capture::LinuxMode l) {
+                l.hPositive = m.timing.hSyncPositive;
+                l.vPositive = m.timing.vSyncPositive;
+                return capture::same(l, m.timing);
+            });
+            const char *verdict = listed ? "same timing" : otherSync ? "other sync" : "not in Linux";
+            std::printf("  %s%-13s%s", listed ? green() : dim(), verdict, reset());
             if (l)
                 std::printf("  %s%s%s", agree ? green() : red(), linuxLinkText(*l).c_str(), reset());
         }
@@ -284,7 +288,8 @@ int showBridge(const std::string &dir)
     }
     std::printf("\n%s%sSummary: %s (dGPU DP, dGPU HDMI, iGPU HDMI: %s Linux modes, with Linux's two extra rules)%s\n", bold(),
                 ok ? green() : red(), ok ? "MATCH" : "MISMATCH", summary.c_str(), reset());
-    std::printf("%sLink colours: green = our planner picks what Linux used. HDMI FRL rates aren't planned yet.%s\n", dim(), reset());
+    std::printf("%sLink colours: green = our planner picks the link Linux used (not that a picture appeared). FRL rates aren't planned yet, so FRL rows aren't green.%s\n",
+                dim(), reset());
     return ok ? 0 : 1;
 }
 

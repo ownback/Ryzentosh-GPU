@@ -36,7 +36,10 @@ void parseDetailed20(const uint8_t *p, size_t length, uint32_t clockUnitHz, Disp
         t.vSyncWidth = static_cast<uint16_t>(vSync);
         t.hSyncPositive = (le16(d + 8) & 0x8000u) != 0;
         t.vSyncPositive = (le16(d + 16) & 0x8000u) != 0;
-        t.interlaced = (d[3] & 0x10) != 0;
+        if (d[3] & 0x10) { // interlaced: whether the vertical fields count fields or frames isn't settled, so it's skipped
+            info->warnings |= kWarnUnsupportedBlock;
+            continue;
+        }
         addTiming(info, t, kSourceDisplayId, (d[3] & 0x80) ? uint16_t{kTimingPreferred} : uint16_t{0}, 0);
     }
 }
@@ -58,7 +61,10 @@ void parseDetailed11(const uint8_t *p, size_t length, DisplayInfo *info)
         t.vSyncWidth = static_cast<uint16_t>((d[10] & 0xfu) + 1u);
         t.hSyncPositive = (d[3] & 0x08) != 0;
         t.vSyncPositive = (d[3] & 0x04) != 0;
-        t.interlaced = (d[3] & 0x10) != 0;
+        if (d[3] & 0x10) {
+            info->warnings |= kWarnUnsupportedBlock;
+            continue;
+        }
         addTiming(info, t, kSourceDisplayId, (d[3] & 0x80) ? uint16_t{kTimingPreferred} : uint16_t{0}, 0);
     }
 }
@@ -83,6 +89,32 @@ void parseFormula6(const uint8_t *p, size_t length, DisplayInfo *info)
             addTiming(info, t, kSourceDisplayId, 0, 0);
         else
             info->warnings |= kWarnUnusableTiming;
+    }
+}
+
+// Type IV (DisplayID 1.x): one code per byte. Bits 6-7 of the block's revision byte say which list they index.
+void parseTimingCodes(const uint8_t *p, size_t length, uint8_t revision, DisplayInfo *info)
+{
+    for (size_t i = 0; i < length; i++) {
+        Timing t{};
+        switch (revision >> 6) {
+        case 0: // DMT id
+            if (lookupDmt(p[i], &t))
+                addTiming(info, t, kSourceDisplayId, 0, 0);
+            else
+                info->warnings |= kWarnUnusableTiming;
+            break;
+        case 1: addVic(info, p[i], kSourceDisplayId, 0); break;
+        case 2: { // HDMI VIC
+            const uint8_t vic = hdmiVicToVic(p[i]);
+            if (vic != 0)
+                addVic(info, vic, kSourceDisplayId, 0);
+            else
+                info->warnings |= kWarnUnknownVic;
+            break;
+        }
+        default: info->warnings |= kWarnUnsupportedBlock; return;
+        }
     }
 }
 
@@ -115,13 +147,7 @@ void parseBlock(uint8_t tag, uint8_t revision, const uint8_t *p, size_t length, 
     case 0x03: parseDetailed20(p, length, 10000, info); break;
     case 0x22: parseDetailed20(p, length, 1000, info); break;
     case 0x04: parseDetailed11(p, length, info); break;
-    case 0x06: // Type IV: DMT ids
-        for (size_t i = 0; i < length; i++) {
-            Timing t{};
-            if (lookupDmt(p[i], &t))
-                addTiming(info, t, kSourceDisplayId, 0, 0);
-        }
-        break;
+    case 0x06: parseTimingCodes(p, length, revision, info); break;
     case 0x08: // CTA-861 timings as a bitmap of VICs 1..64
         for (size_t i = 0; i < length * 8 && i < 64; i++)
             if (p[i / 8] & (1u << (i % 8)))

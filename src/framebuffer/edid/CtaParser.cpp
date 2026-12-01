@@ -156,18 +156,28 @@ void parseHdmiForum(const uint8_t *p, size_t length, DisplayInfo *info)
         h.dscTotalChunkKBytes = p[12] & 0x3f;
 }
 
+// Versions 1 and 2 have at least 8 and 13 payload bytes. From version 3 on (at least 15) the maximum refresh rate has
+// its own field, because byte 6 saturates at 255 Hz.
 void parseAmd(const uint8_t *p, size_t length, DisplayInfo *info)
 {
-    if (length < 7) {
+    const uint8_t version = length >= 4 ? p[3] : uint8_t{0};
+    const size_t needed = version >= 3 ? 15 : version == 2 ? 13 : 8;
+    if (version == 0 || length < needed) {
         info->warnings |= kWarnBadDataBlock;
         return;
     }
     AmdVendor &a = info->amd;
     a.present = true;
-    a.version = p[3];
+    a.version = version;
     a.featureCaps = p[4];
+    a.freeSync = (p[4] & 0x01) != 0;
     a.minRefreshHz = p[5];
     a.maxRefreshHz = p[6];
+    if (version >= 3) {
+        a.maxRefreshHz = static_cast<uint16_t>(p[13] | (p[14] & 3) << 8);
+        if (length >= 21)
+            a.maxRefreshHz = static_cast<uint16_t>(a.maxRefreshHz | (p[20] & 3) << 10);
+    }
 }
 
 void parseVendor(const uint8_t *p, size_t length, DisplayInfo *info)
@@ -230,13 +240,15 @@ void parseYcbcr420Map(const uint8_t *p, size_t length, const SvdList &svds, Disp
 void parseCtaDataBlocks(const uint8_t *blocks, size_t length, DisplayInfo *info)
 {
     SvdList svds{};
+    const uint8_t *map420 = nullptr;
+    size_t map420Length = 0;
     for (size_t i = 0; i < length;) {
         const uint8_t tag = blocks[i] >> 5;
         const size_t n = blocks[i] & 0x1f;
         const uint8_t *p = blocks + i + 1;
         if (i + 1 + n > length) {
             info->warnings |= kWarnBadDataBlock;
-            return;
+            break;
         }
         i += 1 + n;
         switch (tag) {
@@ -283,7 +295,7 @@ void parseCtaDataBlocks(const uint8_t *blocks, size_t length, DisplayInfo *info)
             for (size_t k = 1; k < n; k++)
                 addVic(info, p[k], kSourceCtaVic, kTimingYcbcr420Only);
             break;
-        case 15: parseYcbcr420Map(p, n, svds, info); break;
+        case 15: map420 = p, map420Length = n; break; // it refers to short video descriptors that may come later
         case 121: parseHdmiForum(p, n, info); break;
         case 120: break; // HF-EEODB, handled when counting blocks
         case 2: case 7: case 13: case 17: case 18: case 19: case 20: case 32:
@@ -291,6 +303,8 @@ void parseCtaDataBlocks(const uint8_t *blocks, size_t length, DisplayInfo *info)
         default: info->warnings |= kWarnUnsupportedBlock; break;
         }
     }
+    if (map420 != nullptr)
+        parseYcbcr420Map(map420, map420Length, svds, info);
 }
 
 void parseCtaExtension(const uint8_t *block, DisplayInfo *info)

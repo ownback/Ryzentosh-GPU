@@ -49,7 +49,7 @@ const Mode *findMode(const ModeList &list, const std::string &name)
 }
 
 // DPCD of the reference monitor, from bridge 0005 A-dgpu-dp/link-caps.txt.
-constexpr DpSink kSink = {DpRate::Hbr3, 4, true, true, 0x0f, 340, 2560, 12};
+constexpr DpSink kSink = {DpRate::Hbr3, 4, true, true, 0x3b, 340, 2560, 12};
 
 void checkModes(const char *edid, const char *modesFile, int expectedLinux, int expectedOurs)
 {
@@ -142,6 +142,7 @@ TEST(ground_truth_hdmi_links)
             const HdmiMode expected = l.frlRate != 0 ? HdmiMode::Frl : l.tmdsScrambled ? HdmiMode::TmdsScrambled : HdmiMode::Tmds;
             rows++;
             CHECK(p.mode == expected);
+            CHECK_EQ(p.ok, expected != HdmiMode::Frl); // FRL rates aren't chosen yet
         }
     }
     CHECK_EQ(rows, 60);

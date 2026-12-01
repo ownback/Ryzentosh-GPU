@@ -471,9 +471,9 @@ TEST(cvt_reproduces_dmt)
     CHECK(lookupDmt(0x58, &dmt58) && sameTiming(video, dmt58));
 }
 
-TEST(gtf_matches_the_published_example)
+TEST(gtf_matches_a_published_example)
 {
-    // The GTF standard's 640x480@75 and 1280x1024@75 worked timings: totals and porches.
+    // The GTF standard's 640x480@75 worked timing: totals and porches.
     Timing t{};
     CHECK(gtfTiming(640, 480, 75000, &t));
     CHECK_EQ(hTotal(t), 816u);

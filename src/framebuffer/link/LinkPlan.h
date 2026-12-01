@@ -4,7 +4,8 @@
 // Which link a timing needs. Pure arithmetic: no register access and no link training.
 //
 // The DisplayPort rules reproduce every link Linux 7.2 chose in bridge 0005 (RB-0006): the lowest rate that carries
-// the mode, then the fewest lanes, with FEC overhead counted whenever both ends support FEC.
+// the mode, then the fewest lanes, with FEC overhead counted whenever both ends support FEC. amdgpu counts 3 % for FEC,
+// more than the standard's 2.4 %, so a mode between the two is compressed here as it is there.
 
 #ifndef RYZENTOSH_GPU_LINK_PLAN_H
 #define RYZENTOSH_GPU_LINK_PLAN_H
@@ -25,7 +26,7 @@ struct DpSink {
     uint8_t maxLanes;             // 1, 2 or 4
     bool fec;
     bool dsc;
-    uint8_t dscSliceMask;         // bit n: 2^n slices per line (bit 0: 1, bit 1: 2, bit 2: 4, bit 3: 8)
+    uint8_t dscSliceCaps;         // DPCD 0x064: slices per line. Bit 0: 1, 1: 2, 3: 4, 4: 6, 5: 8, 6: 10, 7: 12
     uint16_t dscSliceMPixels;     // peak throughput per slice, MPixel/s
     uint16_t dscMaxSliceWidth;
     uint8_t dscMaxBpc;
@@ -52,9 +53,11 @@ enum class HdmiMode : uint8_t { Tmds, TmdsScrambled, Frl };
 struct HdmiSink {
     uint16_t maxTmdsMHz;
     bool scdc;
+    FrlRate maxFrl; // None: the sink has no FRL
 };
 
 struct HdmiLinkPlan {
+    bool ok; // false: don't offer the mode. `mode` still says which kind of link it would need
     HdmiMode mode;
     uint64_t tmdsCharacterHz; // the TMDS character rate the mode would need
     uint64_t payloadBps;      // uncompressed video payload, blanking included
@@ -62,7 +65,8 @@ struct HdmiLinkPlan {
 
 HdmiSink hdmiSink(const DisplayInfo &info);
 
-// RGB or YCbCr 4:4:4 at bitsPerComponent. FRL rate selection isn't decided here yet: it needs the FRL capacity rules.
+// RGB or YCbCr 4:4:4 at bitsPerComponent. Modes marked kTimingYcbcr420Only can't be planned here: 4:2:0 isn't supported.
+// FRL is never ok yet, because choosing a rate needs the FRL capacity rules (issue #21).
 HdmiLinkPlan planHdmiLink(const HdmiSink &sink, const Timing &timing, uint8_t bitsPerComponent);
 
 } // namespace rgpu

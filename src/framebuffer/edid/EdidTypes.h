@@ -176,6 +176,7 @@ struct AmdVendor {
     bool present;
     uint8_t version;
     uint8_t featureCaps;
+    bool freeSync; // feature bit 0: the display varies its refresh rate
     uint16_t minRefreshHz;
     uint16_t maxRefreshHz;
 };
@@ -239,7 +240,7 @@ enum ParseWarnings : uint32_t {
 
 constexpr size_t kMaxDeclaredTimings = 192;
 constexpr size_t kMaxAudioFormats = 16;
-constexpr size_t kMaxSvds = 64; // enough for every 5-bit-length video block in one 128-byte extension
+constexpr size_t kMaxSvds = 128; // more than one 128-byte extension can hold
 
 struct DisplayInfo {
     // Base block

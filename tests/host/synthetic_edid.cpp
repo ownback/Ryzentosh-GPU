@@ -23,7 +23,7 @@ const rgpu::Timing k1440p120 = timing(497750, 2560, 48, 32, 2720, 1440, 3, 5, 15
 const rgpu::Timing k1440p240 = timing(1056750, 2560, 48, 32, 2720, 1440, 3, 5, 1619, true, false);
 
 const Bytes kHdrBlock = {0x05, 0x01, 115, 79, 1};          // SDR gamma + PQ, type 1, 604 / 277 nits
-const Bytes kAmdBlock = {0x1a, 0x00, 0x00, 0x03, 0x03, 48, 240, 0x00, 0xa0, 115, 1};
+const Bytes kAmdBlock = {0x1a, 0x00, 0x00, 0x03, 0x03, 48, 240, 0x00, 0xa0, 115, 1, 115, 1, 240, 0x00, 0, 0, 0, 0, 0};
 const Bytes kColorimetry = {0xc0, 0x00};                   // BT.2020 YCC and RGB
 const Bytes kVideoCapability = {0x4a};
 const Bytes kAudio = {0x0f, 0x7f, 0x07};

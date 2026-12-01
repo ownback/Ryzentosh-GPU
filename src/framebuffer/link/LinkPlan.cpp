@@ -10,15 +10,19 @@ namespace {
 constexpr uint32_t kDscMaxTargetBpp = 16;
 constexpr uint32_t kDscMinTargetBpp = 8;
 
+// The fewest slices that reach the pixel rate and divide the line evenly.
 uint8_t dscSliceCount(const DpSink &sink, const Timing &t)
 {
-    for (uint8_t n = 0; n < 4; n++) {
-        const uint8_t slices = static_cast<uint8_t>(1u << n);
-        if (!(sink.dscSliceMask & (1u << n)))
+    constexpr struct {
+        uint8_t bit;
+        uint8_t slices;
+    } kCaps[] = {{0, 1}, {1, 2}, {3, 4}, {4, 6}, {5, 8}, {6, 10}, {7, 12}};
+    for (const auto &cap : kCaps) {
+        if (!(sink.dscSliceCaps & (1u << cap.bit)) || t.hActive % cap.slices != 0)
             continue;
-        const uint64_t throughput = static_cast<uint64_t>(sink.dscSliceMPixels) * 1000000u * slices;
-        if (throughput >= t.pixelClockHz && t.hActive <= static_cast<uint32_t>(sink.dscMaxSliceWidth) * slices)
-            return slices;
+        const uint64_t throughput = static_cast<uint64_t>(sink.dscSliceMPixels) * 1000000u * cap.slices;
+        if (throughput >= t.pixelClockHz && t.hActive <= static_cast<uint32_t>(sink.dscMaxSliceWidth) * cap.slices)
+            return cap.slices;
     }
     return 0;
 }
@@ -29,7 +33,7 @@ uint64_t dpPayloadBps(DpRate rate, uint8_t lanes, bool fec)
 {
     const uint64_t symbols = static_cast<uint64_t>(rate) * 270000000u * lanes; // bit/s on the wire
     const uint64_t payload = symbols / 10 * 8;                                 // 8b/10b
-    return fec ? payload / 1000 * 976 : payload;                               // 2.4 % FEC overhead
+    return fec ? payload / 100 * 97 : payload;                                 // FEC, with amdgpu's margin
 }
 
 DpLinkPlan planDpLink(const DpSink &sink, const Timing &timing, uint8_t bitsPerComponent)
@@ -51,7 +55,7 @@ DpLinkPlan planDpLink(const DpSink &sink, const Timing &timing, uint8_t bitsPerC
             }
         }
     // The widest link isn't enough: compress. DSC over 8b/10b requires FEC.
-    if (!sink.dsc || !sink.fec || bitsPerComponent > sink.dscMaxBpc || timing.pixelClockHz == 0)
+    if (!sink.dsc || !sink.fec || bitsPerComponent > sink.dscMaxBpc || timing.pixelClockHz == 0 || timing.interlaced)
         return plan;
     const uint8_t slices = dscSliceCount(sink, timing);
     uint64_t bppX16 = plan.availableBps * 16u / timing.pixelClockHz;
@@ -75,7 +79,10 @@ HdmiSink hdmiSink(const DisplayInfo &info)
         if (info.hdmiForum.maxTmdsMHz > s.maxTmdsMHz)
             s.maxTmdsMHz = info.hdmiForum.maxTmdsMHz;
         s.scdc = info.hdmiForum.scdcPresent;
+        s.maxFrl = info.hdmiForum.maxFrlRate;
     }
+    if (!s.scdc && s.maxTmdsMHz > 340) // above 340 Mcsc TMDS is scrambled, and scrambling is set up through SCDC
+        s.maxTmdsMHz = 340;
     return s;
 }
 
@@ -90,6 +97,7 @@ HdmiLinkPlan planHdmiLink(const HdmiSink &sink, const Timing &timing, uint8_t bi
         plan.mode = HdmiMode::TmdsScrambled;
     else
         plan.mode = HdmiMode::Tmds;
+    plan.ok = plan.mode != HdmiMode::Frl && (plan.mode != HdmiMode::TmdsScrambled || sink.scdc);
     return plan;
 }
 

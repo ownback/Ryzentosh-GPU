@@ -26,6 +26,14 @@ uint32_t lineRateHz(const Timing &t)
 
 bool isUsable(const Timing &t)
 {
+    // Smaller or faster than any display mode means a corrupt descriptor: at least 320x200, 1 Hz to 1000 Hz.
+    constexpr uint16_t kMinActiveWidth = 320, kMinActiveHeight = 200;
+    constexpr uint64_t kMaxRefreshHz = 1000;
+    const uint64_t framePixels = static_cast<uint64_t>(hTotal(t)) * vTotal(t);
+    const uint64_t fieldRateUnits = t.pixelClockHz * (t.interlaced ? 2u : 1u);
+    if (t.hActive < kMinActiveWidth || t.vActive < kMinActiveHeight || framePixels == 0
+        || fieldRateUnits < framePixels || fieldRateUnits > framePixels * kMaxRefreshHz)
+        return false;
     return t.pixelClockHz >= 1000000u && t.hActive != 0 && t.vActive != 0 && t.hBlank != 0 && t.vBlank != 0
         && t.hSyncWidth != 0 && t.vSyncWidth != 0
         && static_cast<uint32_t>(t.hFrontPorch) + t.hSyncWidth <= t.hBlank
@@ -197,7 +205,9 @@ void parseStandardTiming(const uint8_t *p, DisplayInfo *info)
             addTiming(info, t, kSourceStandard, 0, 0);
         return;
     }
-    const bool cvt = info->range.present && info->range.timingSupport == 0x04;
+    // EDID 1.4 defaults to CVT unless the range descriptor names GTF (0x00 default, 0x02 secondary). Older versions use GTF.
+    const bool namesGtf = info->range.present && (info->range.timingSupport == 0x00 || info->range.timingSupport == 0x02);
+    const bool cvt = info->edidRevision >= 4 && !namesGtf;
     const uint16_t hActive = static_cast<uint16_t>(h);
     const uint16_t vActive = static_cast<uint16_t>(v);
     if (cvt ? cvtTiming(hActive, vActive, refresh * 1000, CvtBlanking::Standard, false, &t)

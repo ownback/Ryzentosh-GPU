@@ -100,7 +100,7 @@ void buildModeList(const DisplayInfo &info, const ModePolicy &policy, ModeList *
             addMode(list, d.timing, d.sources, d.flags, d.vic);
     }
 
-    // 1000/1001 partners. They inherit the 4:2:0 and native properties, never "preferred".
+    // 1000/1001 partners. They inherit the 4:2:0 properties, never "native" or "preferred".
     const uint16_t declared = list->count;
     for (uint16_t i = 0; info.ctaPresent && i < declared; i++) {
         const Mode m = list->modes[i];
@@ -137,10 +137,12 @@ VrrRange declaredVrrRange(const DisplayInfo &info, Transport transport)
     };
     if (transport == Transport::Hdmi) {
         const HdmiForum &f = info.hdmiForum;
-        const VrrRange hdmi = range(f.vrrMinHz, f.vrrMaxHz, VrrSource::HdmiForum);
+        const VrrRange hdmi = range(f.vrrMinHz, f.vrrMaxHz == 0 ? kVrrNoMaximum : f.vrrMaxHz, VrrSource::HdmiForum);
         if (f.present && hdmi.supported)
             return hdmi;
-        return info.amd.present ? range(info.amd.minRefreshHz, info.amd.maxRefreshHz, VrrSource::AmdVendor) : none;
+        return info.amd.present && info.amd.freeSync
+                   ? range(info.amd.minRefreshHz, info.amd.maxRefreshHz, VrrSource::AmdVendor)
+                   : none;
     }
     const DynamicRange &d = info.displayId.dynamicRange;
     if (d.present && d.seamless) {
@@ -148,7 +150,7 @@ VrrRange declaredVrrRange(const DisplayInfo &info, Transport transport)
         if (dynamic.supported)
             return dynamic;
     }
-    if (info.amd.present) {
+    if (info.amd.present && info.amd.freeSync) {
         const VrrRange amd = range(info.amd.minRefreshHz, info.amd.maxRefreshHz, VrrSource::AmdVendor);
         if (amd.supported)
             return amd;

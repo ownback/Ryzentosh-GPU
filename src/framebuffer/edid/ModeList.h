@@ -47,6 +47,9 @@ enum class Transport : uint8_t { DisplayPort, Hdmi };
 
 enum class VrrSource : uint8_t { None, HdmiForum, DisplayIdDynamicRange, AmdVendor, RangeLimits };
 
+// HDMI: the display names no maximum, so the mode's own rate is the limit.
+constexpr uint16_t kVrrNoMaximum = 0xffff;
+
 struct VrrRange {
     bool supported;
     uint16_t minHz;
