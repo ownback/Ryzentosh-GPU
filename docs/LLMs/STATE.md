@@ -1,19 +1,19 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-01 ~13:20 by the Project Lead (claude-opus-5-5 / xhigh). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-01 ~13:30 by the Project Lead (claude-opus-5-5 / xhigh). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet. Orchestrator deadlines today: ADR status by 16:15, stop at 16:30 with everything pushed; a reboot around 17:00 is likely.
 
 | Item | Where | State (2026-12-01) |
 |---|---|---|
-| EDID/CTA/DisplayID parser, mode list, link planner, host tests (#17) | PR #18, branch `feat/17-edid-mode-list`, head e887c38 | CI green, 49 tests. Fable: "ready" at 1f413f5; a delta check of 1f413f5..e887c38 is running (the Orchestrator merges only the reviewed head). Still draft |
+| EDID/CTA/DisplayID parser, mode list, link planner, host tests (#17) | PR #18, squash 2d3cb13 on main | **merged 2026-12-01**; #17 closed. Branch `feat/17-edid-mode-list` may be deleted: all four children are retargeted |
 | RB-0006 display ground truth (#15), RB-0007 25G241 facts (#16) | `docs/LLMs/re/` | done; two rounds of review findings applied. RB-0007 §5 (auxiliary KC timing, six boots) and §6 (live known-good topology) are new |
-| ADR-0001 display driver (#16), RB-0004c/d, RB-0008, FairPlay checklist | PR #19 (docs), branch `research/m1-display-adr` | ADR: two Fable passes "not yet" (option (a), G1, G2 withdrawn; then two fact errors), both fixed in e9694c0; re-check 3 running. The conclusion is "Decision 1 is not ready". RB-0004c/d, RB-0008, FairPlay checklist: "ready after small fixes", applied |
-| PR #24 (#20) VRR/HDR10 variants, Apple timing structures | `feat/20-timing-twins`, base #18, head ed464e4 | Fable "ready after small fixes", applied; CI green; 63 tests |
-| PR #26 (#21) FRL rate selection | `feat/21-frl-rate`, base #24, head 9b9455a | Fable "ready after small fixes", applied; 65 tests; HDR over FRL capped at 6G x3; CI running |
-| PR #25 (#22) HDR metadata packets | `feat/22-hdr-metadata`, base #18, head c60221a | Fable "ready after small fixes", applied; 55 tests |
-| PR #27 (part of #23) VBIOS path parser | `feat/23-vbios`, base #18, head 0b32abc | Fable "ready after small fixes", applied; 58 tests, `ground_truth_vbios` skipped. **Not re-run against the private VFCT table since the fixes: ask the Orchestrator first** |
+| ADR-0001 display driver (#16), RB-0004c/d, RB-0008, FairPlay checklist | PR #19 (docs), branch `research/m1-display-adr`, ADR text at 550b3ce | Three Fable passes "not yet", all findings applied; **re-check 4 of 550b3ce running**. Needs a CHANGELOG merge with main. The conclusion stays "Decision 1 is not ready" |
+| PR #24 (#20) VRR/HDR10 variants, Apple timing structures, and the follow-ups of #18's final check | `feat/20-timing-twins`, base main, head 03fa0c4 | CI green, 66 tests, 12 mutations of the follow-ups all killed. **Fable check of exactly this head running.** Don't push to it. Draft until "ready" |
+| PR #26 (#21) FRL rate selection | `feat/21-frl-rate`, base #24, head 9466116 | former 9b9455a on #24's new head (`frlFits` uses the new depth check); 68 tests, `make show` ends in MATCH. After #24's squash: rebase onto main, then a Fable check |
+| PR #25 (#22) HDR metadata packets | `feat/22-hdr-metadata`, base main, head 2f01833 | same tree as c60221a in one commit; 55 tests. After #26: rebase, Fable check |
+| PR #27 (part of #23) VBIOS path parser | `feat/23-vbios`, base main, head 0e32210 | same tree as 0b32abc in one commit; 58 tests. `ground_truth_vbios` re-run once at this head with the Orchestrator's OK: passes (that permission is used up). After #25: rebase, Fable check |
 | Bridge task 0006 (HDMI HDR@240 4:2:2, measured bpc, GravityMark repeats) | control plane `tools/bridge/inbox/0006` | drafted by this Lead; the owner decides when |
 
 ## Facts that change the plan
@@ -23,16 +23,16 @@ Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet
 - HDMI HDR at 1440p@240 is black on the owner's setup (RB-0006); not offered by default in the ADR.
 
 ## In flight (delegated Fable reviews, claude-fable-5-2 / high; they wake the Lead)
-- #18 delta 1f413f5..e887c38: task id ends in `d0e79664-cab3-409f-9a4a-75742b1e6ba3`.
-- ADR-0001 re-check 3 (e9694c0): task id ends in `2e17be48-d169-4943-93af-28939abb1b45`.
+- ADR-0001 re-check 4 (550b3ce): task id ends in `d4f162f7-7dbd-4b3e-83c3-a5ffc2040ca2`.
+- #24 at 03fa0c4: task id ends in `b9a62ba9-5fcb-498f-af2b-b35f2931484f`.
 If a child hit the usage limit, read it with `task_status`; it may resume by itself, otherwise start a new one with the same brief.
 
 ## Next step (exact)
-1. #18 delta result: if "ready", put the one-paragraph check into PR #18's text, take it out of draft, then send the Orchestrator the squash message (no private data) and the rebase plan. It merges with `--match-head-commit e887c38`. A push to #18 after the check voids it.
-2. ADR re-check 3: apply findings; send the Orchestrator the ADR status **by 16:15** either way. If it says "not yet" again: the owner gets "the design isn't ready for a decision yet" plus the independent items (VRR floor, HDMI HDR, firmware source).
-3. Rebase plan after #18 is merged: each child onto `main` after its parent, with `git rebase --onto origin/main <the old base head> <branch>` and `gh pr edit --base main`: #24 (old base head e887c38), then #26 (old base head is #24's old head), then #25, then #27. Expected conflicts: `Makefile` SRCS, the PROVENANCE and CHANGELOG rows, tests/host/link_test.cpp in #26. Each needs its own Fable "ready" on the final head before the Orchestrator merges it.
-4. RB-0008 ground truth (private VFCT) and the FairPlay Step 0 (owner checklist): need an OK or the owner.
-5. Owner decisions that don't depend on Decision 1: VRR floor (48, 60, or EDID copy), HDMI HDR@240 off by default, firmware source. Asked of the owner: look at Recovery via the known-good (Q1), a separate macOS installation for tests (Q6).
+1. ADR re-check 4: apply findings; send the Orchestrator the ADR status **by 16:15** either way. It goes on the owner's 17:00 list only if a fresh re-check says "ready"; otherwise the Orchestrator says it isn't ready (the independent items are VRR floor, HDMI HDR, firmware source). After "ready": merge main into #19 (CHANGELOG conflict), then ask for the merge.
+2. #24: when "ready for head 03fa0c4", paste the paragraph into the PR, `gh pr ready 24`, send the Orchestrator head + squash message. It merges with `--match-head-commit`.
+3. Then #26, #25, #27, one at a time, each only after the one before is merged: put the PR's own change on main (`git rebase --onto origin/main <parent head> <branch>`; #26: parent head 03fa0c4; #25 and #27: 2d3cb13), base main. Conflicts expected in CHANGELOG, PROVENANCE, Makefile. Rebuild and run all tests after each (git doesn't see semantic conflicts: #26 broke that way once). Each needs its own Fable "ready" on its final head.
+4. FairPlay Step 0 (owner checklist): needs the owner. Reading anything under `.private` again needs a new OK.
+5. Owner decisions that don't depend on Decision 1: VRR floor (48, 60, or EDID copy), HDMI HDR@240 off by default, firmware source. Asked of the owner: an optional look at Recovery via the known-good (Q1; no Safe Mode, no Reset NVRAM), a separate macOS installation for tests (Q6).
 6. For the next bridge task: a read-only IP-discovery capture for #23 (not asked for yet).
 
 ## Blockers
