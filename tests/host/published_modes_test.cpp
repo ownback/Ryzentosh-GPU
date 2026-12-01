@@ -76,6 +76,58 @@ const PublishedMode *find(const PublishedModes &p, uint16_t h, uint32_t hz, Mode
     return nullptr;
 }
 
+// Every limit of the box is the smallest or largest value among the modes.
+void checkBox(const PublishedModes &p)
+{
+    const auto smallest = [&](auto value) {
+        auto v = value(p.modes[0]);
+        for (uint16_t i = 1; i < p.count; i++)
+            v = std::min(v, value(p.modes[i]));
+        return v;
+    };
+    const auto largest = [&](auto value) {
+        auto v = value(p.modes[0]);
+        for (uint16_t i = 1; i < p.count; i++)
+            v = std::max(v, value(p.modes[i]));
+        return v;
+    };
+    using M = const PublishedMode &;
+    const TimingLimits &l = p.limits;
+    const auto clock = [](M m) { return m.timing.pixelClockHz; };
+    const auto line = [](M m) { return lineRateHz(m.timing); };
+    const auto hActive = [](M m) { return uint32_t{m.timing.hActive}; };
+    const auto vActive = [](M m) { return uint32_t{m.timing.vActive}; };
+    const auto hBlank = [](M m) { return uint32_t{m.timing.hBlank}; };
+    const auto vBlank = [](M m) { return uint32_t{m.timing.vBlank}; };
+    const auto hOffset = [](M m) { return uint32_t{m.timing.hFrontPorch}; };
+    const auto vOffset = [](M m) { return uint32_t{m.timing.vFrontPorch}; };
+    const auto hSync = [](M m) { return uint32_t{m.timing.hSyncWidth}; };
+    const auto vSync = [](M m) { return uint32_t{m.timing.vSyncWidth}; };
+    CHECK_EQ(l.minPixelClockHz, smallest(clock));
+    CHECK_EQ(l.maxPixelClockHz, largest(clock));
+    CHECK_EQ(l.maxRefreshHz, largest([](M m) { return (m.refreshMilliHz + 999) / 1000; }));
+    CHECK_EQ(l.minLineRateHz, smallest(line));
+    CHECK_EQ(l.maxLineRateHz, largest(line));
+    CHECK_EQ(l.maxHTotal, largest([](M m) { return uint32_t{hTotal(m.timing)}; }));
+    CHECK_EQ(l.maxVTotal, largest([](M m) { return vTotal(m.timing) + m.blankingExtension; }));
+    CHECK_EQ(l.minHActive, smallest(hActive));
+    CHECK_EQ(l.maxHActive, largest(hActive));
+    CHECK_EQ(l.minVActive, smallest(vActive));
+    CHECK_EQ(l.maxVActive, largest(vActive));
+    CHECK_EQ(l.minHBlanking, smallest(hBlank));
+    CHECK_EQ(l.maxHBlanking, largest(hBlank));
+    CHECK_EQ(l.minVBlanking, smallest(vBlank));
+    CHECK_EQ(l.maxVBlanking, largest([](M m) { return m.timing.vBlank + m.blankingExtension; }));
+    CHECK_EQ(l.minHSyncOffset, smallest(hOffset));
+    CHECK_EQ(l.maxHSyncOffset, largest(hOffset));
+    CHECK_EQ(l.minVSyncOffset, smallest(vOffset));
+    CHECK_EQ(l.maxVSyncOffset, largest(vOffset));
+    CHECK_EQ(l.minHSyncWidth, smallest(hSync));
+    CHECK_EQ(l.maxHSyncWidth, largest(hSync));
+    CHECK_EQ(l.minVSyncWidth, smallest(vSync));
+    CHECK_EQ(l.maxVSyncWidth, largest(vSync));
+}
+
 // Invariants that hold for every display.
 void checkConsistent(const PublishedModes &p)
 {
@@ -84,23 +136,25 @@ void checkConsistent(const PublishedModes &p)
     uint32_t slowestHz = ~0u;
     for (uint16_t i = 0; i < p.count; i++) {
         const PublishedMode &m = p.modes[i];
-        CHECK(m.id != 0 && m.id <= 0x7fffffffu);
+        CHECK(m.id != 0 && (m.id & 0xc0000000u) == 0); // 0 is the current mode, bit 30 an alias, bit 31 Apple's
         CHECK(ids.insert(m.id).second);
         const bool variable = m.variant == ModeVariant::Vrr || m.variant == ModeVariant::VrrHdr10;
         const bool hdr = m.variant == ModeVariant::Hdr10 || m.variant == ModeVariant::VrrHdr10;
         CHECK_EQ(m.blankingExtension != 0, variable);
         CHECK_EQ(m.bitsPerComponent, hdr ? 10 : 8);
         // Each variant copies a fixed mode, and each HDR10 twin has an SDR partner with the same blanking.
-        bool base = false, partner = false;
+        bool base = false, partner = false, twin = m.variant != ModeVariant::VrrHdr10;
         for (uint16_t j = 0; j < p.count; j++) {
             const PublishedMode &o = p.modes[j];
             if (!sameTiming(o.timing, m.timing))
                 continue;
             base = base || o.variant == ModeVariant::Fixed;
             partner = partner || o.variant == (variable ? ModeVariant::Vrr : ModeVariant::Fixed);
+            twin = twin || o.variant == ModeVariant::Hdr10; // a link that can't carry HDR10 can't carry it variable either
         }
         CHECK(base);
         CHECK(partner);
+        CHECK(twin);
         const ModeAttributes a = modeAttributes(m);
         CHECK_EQ(a.dynamicRange, hdr ? kIORangeDynamicRangeHDR10 : kIORangeDynamicRangeSDR);
         CHECK_EQ(a.dynamicRange & p.limits.dynamicRange, a.dynamicRange);
@@ -115,8 +169,10 @@ void checkConsistent(const PublishedModes &p)
         const uint32_t slowest = static_cast<uint32_t>(m.timing.pixelClockHz / frame);
         slowestHz = std::min(slowestHz, std::min(slowest, m.refreshMilliHz / 1000));
     }
-    if (p.count > 0)
+    if (p.count > 0) {
         CHECK_EQ(p.limits.minRefreshHz, slowestHz);
+        checkBox(p);
+    }
     CHECK_EQ((p.limits.syncFlags & kIORangeSupportsVRR) != 0, p.vrr);
     CHECK_EQ((p.limits.dynamicRange & kIORangeDynamicRangeHDR10) != 0, p.hdr10);
 }
@@ -298,12 +354,62 @@ TEST(published_ids_probe_and_wrap)
     p->count = 3;
     p->modes[0].id = 5;
     p->modes[1].id = 6;
-    p->modes[2].id = 0x7fffffff;
+    p->modes[2].id = 0x3fffffff;
     CHECK_EQ(freePublishedModeId(*p, 5), 7u);          // the next free one after a run
     CHECK_EQ(freePublishedModeId(*p, 4), 4u);
-    CHECK_EQ(freePublishedModeId(*p, 0x7fffffff), 1u); // wraps to 1, not 0
+    CHECK_EQ(freePublishedModeId(*p, 0x3fffffff), 1u); // wraps to 1, not 0 and not into the alias range
     p->modes[0].id = 1;
-    CHECK_EQ(freePublishedModeId(*p, 0x7fffffff), 2u);
+    CHECK_EQ(freePublishedModeId(*p, 0x3fffffff), 2u);
+}
+
+// IOGraphics treats an ID with bit 30 as an alias and doesn't call the driver (issue #28).
+TEST(published_ids_stay_out_of_the_reserved_ranges)
+{
+    Timing t = synthetic::timing(148500, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true);
+    unsigned upper = 0;
+    for (unsigned i = 0; i < 4096; i++) {
+        t.pixelClockHz += 1000;
+        const uint32_t id = publishedModeId(t, ModeVariant::Fixed);
+        CHECK(id != 0 && id <= 0x3fffffffu);
+        upper += id > 0x1fffffffu ? 1 : 0;
+    }
+    CHECK(upper > 1500 && upper < 2600); // and they use the range they have
+    CHECK_EQ(kMaxPublishedModeId, 0x3fffffffu);
+}
+
+// A changed hash renumbers every mode a user has chosen. Two modes that hash alike get different IDs.
+TEST(published_id_is_frozen_and_depends_on_every_field)
+{
+    const Timing t = synthetic::timing(148500, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true);
+    const uint32_t id = publishedModeId(t, ModeVariant::Fixed);
+    CHECK_EQ(id, 764892999u); // FNV-1a of the fields, 30 bits; computed separately
+    const auto differs = [&](auto change) {
+        Timing other = t;
+        change(other);
+        return publishedModeId(other, ModeVariant::Fixed) != id;
+    };
+    CHECK(differs([](Timing &o) { o.pixelClockHz++; }));
+    CHECK(differs([](Timing &o) { o.hActive++; }));
+    CHECK(differs([](Timing &o) { o.hFrontPorch++; }));
+    CHECK(differs([](Timing &o) { o.hSyncWidth++; }));
+    CHECK(differs([](Timing &o) { o.hBlank++; }));
+    CHECK(differs([](Timing &o) { o.vActive++; }));
+    CHECK(differs([](Timing &o) { o.vFrontPorch++; }));
+    CHECK(differs([](Timing &o) { o.vSyncWidth++; }));
+    CHECK(differs([](Timing &o) { o.vBlank++; }));
+    CHECK(differs([](Timing &o) { o.hSyncPositive = !o.hSyncPositive; }));
+    CHECK(differs([](Timing &o) { o.vSyncPositive = !o.vSyncPositive; }));
+    CHECK(differs([](Timing &o) { o.interlaced = !o.interlaced; }));
+
+    const auto info = parse(synthetic::referenceDisplayPort());
+    const auto list = std::make_unique<ModeList>();
+    list->modes[0] = list->modes[1] = {t, 60000, 0, 0, 0};
+    list->count = 2;
+    const auto out = std::make_unique<PublishedModes>();
+    buildPublishedModes(*info, *list, displayPort(), out.get());
+    CHECK_EQ(count(*out, ModeVariant::Fixed), 2);
+    CHECK_EQ(out->modes[0].id, id);
+    CHECK_EQ(out->modes[1].id, id + 1);
 }
 
 // Every field of the limits reaches its own member. Distinct numbers show swaps.
@@ -371,7 +477,168 @@ TEST(published_hdr_needs_display_and_link)
     CHECK(find(*p, 1440, 240, ModeVariant::Fixed) == nullptr);
     CHECK(find(*p, 1440, 144, ModeVariant::Fixed) != nullptr);
     CHECK(find(*p, 1440, 144, ModeVariant::Hdr10) == nullptr);
+    CHECK(find(*p, 1440, 144, ModeVariant::Vrr) != nullptr);
+    CHECK(find(*p, 1440, 144, ModeVariant::VrrHdr10) == nullptr);
     CHECK(find(*p, 1440, 120, ModeVariant::Hdr10) != nullptr);
+
+    // The same link with DSC: 1440p144 fits uncompressed at 8 bpc, its twins are compressed.
+    narrow.dp = {DpRate::Hbr2, 4, true, true, 0x3b, 340, 2560, 12};
+    p = publish(*info, narrow);
+    checkConsistent(*p);
+    const PublishedMode *sdr = find(*p, 1440, 144, ModeVariant::Fixed), *hdr = find(*p, 1440, 144, ModeVariant::Hdr10);
+    CHECK(sdr && hdr);
+    if (!sdr || !hdr)
+        return;
+    CHECK(!sdr->dsc && sdr->dscSlices == 0 && sdr->dscBppX16 == 0);
+    const DpLinkPlan plan = planDpLink(narrow.dp, hdr->timing, 10);
+    CHECK(plan.ok && plan.dsc && plan.dscSlices != 0 && plan.dscBppX16 != 0);
+    CHECK(hdr->dsc);
+    CHECK_EQ(hdr->dscSlices, plan.dscSlices);
+    CHECK_EQ(hdr->dscBppX16, plan.dscBppX16);
+    const PublishedMode *fast = find(*p, 1440, 240, ModeVariant::Vrr), *both = find(*p, 1440, 240, ModeVariant::VrrHdr10);
+    CHECK(fast && both);
+    if (!fast || !both)
+        return;
+    const DpLinkPlan at8 = planDpLink(narrow.dp, fast->timing, 8), at10 = planDpLink(narrow.dp, fast->timing, 10);
+    CHECK(fast->dsc && both->dsc);
+    CHECK_EQ(fast->dscSlices, at8.dscSlices);
+    CHECK_EQ(fast->dscBppX16, at8.dscBppX16);
+    CHECK_EQ(both->dscSlices, at10.dscSlices);
+    CHECK_EQ(both->dscBppX16, at10.dscBppX16);
+}
+
+// The variable twins take the link state of their own depth.
+TEST(published_variable_twins_keep_their_link_state)
+{
+    const auto info = parse(synthetic::referenceDisplayPort());
+    auto list = std::make_unique<ModeList>();
+    const auto all = std::make_unique<ModeList>();
+    buildModeList(*info, ModePolicy{0, 0}, all.get());
+    for (uint16_t i = 0; i < all->count; i++)
+        if (all->modes[i].timing.vActive == 1440 && (all->modes[i].refreshMilliHz + 500) / 1000 == 144)
+            list->modes[list->count++] = all->modes[i];
+    CHECK_EQ(list->count, 1);
+    PublishPolicy policy = displayPort();
+    policy.dp = {DpRate::Hbr2, 4, true, true, 0x3b, 340, 2560, 12};
+    const auto out = std::make_unique<PublishedModes>();
+    buildPublishedModes(*info, *list, policy, out.get());
+    const PublishedMode *vrr = find(*out, 1440, 144, ModeVariant::Vrr), *both = find(*out, 1440, 144, ModeVariant::VrrHdr10);
+    CHECK(vrr && both);
+    if (!vrr || !both)
+        return;
+    CHECK(!vrr->dsc && both->dsc);
+    CHECK_EQ(both->dscSlices, planDpLink(policy.dp, both->timing, 10).dscSlices);
+}
+
+TEST(published_skips_empty_timings)
+{
+    const auto info = parse(synthetic::referenceDisplayPort());
+    const Timing good = synthetic::timing(148500, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true);
+    const auto list = std::make_unique<ModeList>();
+    for (int i = 0; i < 3; i++)
+        list->modes[i] = {good, 60000, 0, 0, 0};
+    list->modes[0].timing.hActive = list->modes[0].timing.hBlank = 0;
+    list->modes[1].timing.vActive = list->modes[1].timing.vBlank = 0;
+    list->count = 3;
+    const auto out = std::make_unique<PublishedModes>();
+    buildPublishedModes(*info, *list, displayPort(), out.get());
+    checkConsistent(*out);
+    CHECK_EQ(count(*out, ModeVariant::Fixed), 1);
+}
+
+// The preferred mode keeps its place when a mode before it isn't offered, and a cut list stays marked.
+TEST(published_preferred_and_truncated)
+{
+    const auto info = parse(synthetic::referenceDisplayPort());
+    const auto list = std::make_unique<ModeList>();
+    for (uint16_t i = 0; i < 4; i++)
+        list->modes[i] = {synthetic::timing(148500u + 1000u * i, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true),
+                          60000u + 404u * i, 0, 0, 0};
+    list->modes[0].timing.interlaced = true;
+    list->count = 4;
+    list->preferredIndex = 2;
+    const auto out = std::make_unique<PublishedModes>();
+    buildPublishedModes(*info, *list, displayPort(), out.get());
+    CHECK_EQ(out->preferredIndex, 1);
+    CHECK(sameTiming(out->modes[out->preferredIndex].timing, list->modes[2].timing));
+    CHECK(!out->truncated);
+    list->truncated = true;
+    buildPublishedModes(*info, *list, displayPort(), out.get());
+    CHECK(out->truncated);
+}
+
+// One variable mode per size: of equally fast ones the first, and width counts as well as height.
+TEST(published_variable_base_rules)
+{
+    const auto info = parse(synthetic::referenceDisplayPort());
+    const auto list = std::make_unique<ModeList>();
+    const Timing a = synthetic::timing(297000, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true); // 120 Hz
+    const Timing b = synthetic::timing(297000, 1920, 48, 44, 2200, 1080, 4, 5, 1125, true, true); // the same rate
+    const Timing c = synthetic::timing(148500, 1280, 88, 44, 2200, 1080, 4, 5, 1125, true, true); // narrower and slower
+    list->modes[0] = {a, 120000, 0, 0, 0};
+    list->modes[1] = {b, 120000, 0, 0, 0};
+    list->modes[2] = {c, 60000, 0, 0, 0};
+    list->count = 3;
+    const auto out = std::make_unique<PublishedModes>();
+    buildPublishedModes(*info, *list, displayPort(), out.get());
+    checkConsistent(*out);
+    CHECK_EQ(count(*out, ModeVariant::Vrr), 2);
+    bool first = false, narrow = false;
+    for (uint16_t i = 0; i < out->count; i++)
+        if (out->modes[i].variant == ModeVariant::Vrr) {
+            first = first || sameTiming(out->modes[i].timing, a);
+            narrow = narrow || sameTiming(out->modes[i].timing, c);
+        }
+    CHECK(first && narrow);
+}
+
+// What the display can do decides the declared color spaces.
+TEST(published_colorimetry)
+{
+    const auto info = parse(synthetic::referenceDisplayPort());
+    const auto declared = [&](bool hdr, uint16_t colorimetry) {
+        auto copy = std::make_unique<DisplayInfo>(*info);
+        copy->hdr.present = hdr;
+        copy->colorimetry = colorimetry;
+        return publish(*copy, displayPort())->limits.colorimetry;
+    };
+    const int always = kIORangeColorimetryNativeRGB | kIORangeColorimetrysRGB;
+    CHECK_EQ(declared(false, 0), always);
+    CHECK_EQ(declared(false, kColorDciP3), always | kIORangeColorimetryDCIP3);
+    CHECK_EQ(declared(false, kColorBt2020Rgb), always); // without HDR10 twins BT.2020 isn't offered
+    CHECK_EQ(declared(true, kColorBt2020Rgb), always | kIORangeColorimetryBT2020);
+    CHECK_EQ(declared(true, kColorBt2020Rgb | kColorDciP3), always | kIORangeColorimetryBT2020 | kIORangeColorimetryDCIP3);
+}
+
+// The mode list is sorted, so the smallest mode is usually the last one. The box must not depend on that.
+TEST(published_box_holds_for_any_order)
+{
+    const auto info = parse(synthetic::referenceDisplayPort());
+    const auto list = std::make_unique<ModeList>();
+    buildModeList(*info, ModePolicy{0, 0}, list.get());
+    std::reverse(list->modes, list->modes + list->count);
+    const auto out = std::make_unique<PublishedModes>();
+    buildPublishedModes(*info, *list, displayPort(), out.get());
+    CHECK(out->count > 4);
+    checkConsistent(*out);
+}
+
+// The HDMI HDR rate ceiling includes its own rate.
+TEST(published_hdmi_hdr_ceiling_is_inclusive)
+{
+    const auto info = parse(synthetic::referenceHdmi());
+    const auto list = std::make_unique<ModeList>();
+    list->modes[0] = {synthetic::timing(297000, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true), 120000, 0, 0, 0};
+    list->count = 1;
+    const auto twins = [&](uint16_t maxHz) {
+        PublishPolicy policy = hdmi(*info);
+        policy.hdmiHdrMaxHz = maxHz;
+        const auto out = std::make_unique<PublishedModes>();
+        buildPublishedModes(*info, *list, policy, out.get());
+        return count(*out, ModeVariant::Hdr10);
+    };
+    CHECK_EQ(twins(120), 1);
+    CHECK_EQ(twins(119), 0);
 }
 
 TEST(published_hdmi_reference)
@@ -471,6 +738,8 @@ TEST(apple_structures)
     fillDetailedTiming(*both, &d);
     CHECK_EQ(d.pixelClock, 1056750000u);
     CHECK_EQ(d.minPixelClock, d.pixelClock);
+    CHECK_EQ(d.maxPixelClock, d.pixelClock);
+    CHECK_EQ(d.pixelEncoding, kIOPixelEncodingRGB444);
     CHECK_EQ(d.horizontalActive, 2560u);
     CHECK_EQ(d.horizontalActive + d.horizontalBlanking, 2720u);
     CHECK_EQ(d.horizontalSyncOffset, 48u);
@@ -501,7 +770,12 @@ TEST(apple_structures)
     CHECK(r.maxVerticalTotal >= 1619 + both->blankingExtension);
     CHECK(r.maxVerticalBlankingClocks >= 179 + both->blankingExtension);
     CHECK_EQ(r.maxHorizontalActiveClocks, 2560u);
-    CHECK_EQ(r.charSizeHorizontalActive, 1);
+    for (const int size : {int{r.charSizeHorizontalActive}, int{r.charSizeHorizontalBlanking},
+                           int{r.charSizeHorizontalSyncOffset}, int{r.charSizeHorizontalSyncPulse},
+                           int{r.charSizeVerticalActive}, int{r.charSizeVerticalBlanking},
+                           int{r.charSizeVerticalSyncOffset}, int{r.charSizeVerticalSyncPulse},
+                           int{r.charSizeHorizontalTotal}, int{r.charSizeVerticalTotal}})
+        CHECK_EQ(size, 1);
 }
 
 TEST(published_empty_list)

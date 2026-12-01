@@ -164,7 +164,7 @@ uint32_t publishedModeId(const Timing &t, ModeVariant variant)
             hash ^= static_cast<uint32_t>(w >> shift & 0xff);
             hash *= 16777619u;
         }
-    hash &= 0x7fffffff;
+    hash &= kMaxPublishedModeId;
     return hash == 0 ? 1 : hash;
 }
 
@@ -177,7 +177,7 @@ uint32_t freePublishedModeId(const PublishedModes &published, uint32_t wanted)
         for (uint16_t i = 0; i < published.count; i++)
             if (published.modes[i].id == id) {
                 taken = true;
-                id = id == 0x7fffffff ? 1 : id + 1;
+                id = id == kMaxPublishedModeId ? 1 : id + 1;
                 break;
             }
     }
@@ -199,8 +199,8 @@ void buildPublishedModes(const DisplayInfo &info, const ModeList &list, const Pu
     // Fixed modes first, so that a twin never precedes the mode it copies.
     for (uint16_t i = 0; i < list.count; i++) {
         const Mode &m = list.modes[i];
-        if (m.timing.interlaced || (m.flags & kTimingYcbcr420Only))
-            continue;
+        if (m.timing.interlaced || (m.flags & kTimingYcbcr420Only) || hTotal(m.timing) == 0 || vTotal(m.timing) == 0)
+            continue; // the mode list holds no empty timing, but the rates below divide by its size
         const LinkInfo link = linkFor(policy, m.timing, kSdrBits);
         if (!link.ok)
             continue;

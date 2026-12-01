@@ -86,10 +86,15 @@ void buildPublishedModes(const DisplayInfo &info, const ModeList &list, const Pu
 
 ModeAttributes modeAttributes(const PublishedMode &mode);
 
-// A mode ID for a timing and variant, in 1..0x7fffffff.
+// 0 means the current mode, bit 30 marks an alias (IOGraphics then reports success without calling the driver's
+// setDisplayMode), and Apple reserves 0x80000000 and up.
+constexpr uint32_t kMaxPublishedModeId = 0x3fffffff;
+
+// A mode ID for a timing and variant, in 1..kMaxPublishedModeId.
 uint32_t publishedModeId(const Timing &timing, ModeVariant variant);
 
-// `wanted`, or the next free ID (wrapping to 1) when a listed mode already has it. `wanted` is in 1..0x7fffffff.
+// `wanted`, or the next free ID (wrapping to 1) when a listed mode already has it. `wanted` is in
+// 1..kMaxPublishedModeId.
 uint32_t freePublishedModeId(const PublishedModes &published, uint32_t wanted);
 
 } // namespace rgpu
