@@ -142,7 +142,7 @@ TEST(hdmi_links_match_linux)
     for (const auto &r : rows) {
         const HdmiLinkPlan plan = planHdmiLink(sink, r.t, r.bpc);
         CHECK(plan.mode == r.mode);
-        CHECK_EQ(plan.ok, r.mode != HdmiMode::Frl); // FRL rates aren't chosen yet
+        CHECK(plan.ok);
     }
 }
 
@@ -176,6 +176,98 @@ TEST(hdmi_planner_says_no)
     CHECK(!planHdmiLink(sink, synthetic::timing(594000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true), 8).ok);
 }
 
+// The four FRL rows of bridge 0005 (RB-0006 section 4), and where each one stops fitting.
+TEST(frl_rates_match_linux)
+{
+    const auto edid = synthetic::referenceHdmi();
+    auto info = std::make_unique<DisplayInfo>();
+    CHECK(parseEdid(edid.data(), edid.size(), 0, info.get()) == EdidError::None);
+    const HdmiSink sink = hdmiSink(*info);
+    CHECK_EQ(static_cast<int>(sink.maxFrl), static_cast<int>(FrlRate::R12x4));
+    const Timing uhd120 = synthetic::timing(1188000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true);
+    const struct {
+        Timing t;
+        uint8_t bpc;
+        FrlRate rate;
+        uint16_t borrowed;
+    } rows[] = {
+        {rate1440(1056750, 1619), 8, FrlRate::R8x4, 0},
+        {uhd120, 8, FrlRate::R8x4, 116}, // only with 116 tri-bytes borrowed from the blanking
+        {rate1440(497750, 1525), 10, FrlRate::R6x3, 0},
+        {rate1440(1056750, 1619), 10, FrlRate::R10x4, 0},
+        {uhd120, 10, FrlRate::R10x4, 145},
+    };
+    for (const auto &r : rows) {
+        const HdmiLinkPlan plan = planHdmiLink(sink, r.t, r.bpc);
+        CHECK(plan.ok && plan.mode == HdmiMode::Frl);
+        CHECK_EQ(static_cast<int>(plan.frl), static_cast<int>(r.rate));
+        CHECK_EQ(plan.frlBorrowed, r.borrowed);
+        for (int rate = 1; rate < static_cast<int>(r.rate); rate++)
+            CHECK(!frlFits(static_cast<FrlRate>(rate), r.t, r.bpc, kFrlAudioPacketsPerSecond).ok);
+        HdmiSink limited = sink;
+        limited.maxFrl = static_cast<FrlRate>(static_cast<int>(r.rate) - 1);
+        CHECK(!planHdmiLink(limited, r.t, r.bpc).ok);
+        limited = sink;
+        limited.scdc = false;
+        CHECK(!planHdmiLink(limited, r.t, r.bpc).ok);
+    }
+    // TMDS scrambling needs SCDC, plain TMDS doesn't.
+    HdmiSink noScdc = sink;
+    noScdc.scdc = false;
+    CHECK(!planHdmiLink(noScdc, rate1440(497750, 1525), 8).ok);
+    CHECK(planHdmiLink(noScdc, rate1440(241500, 1481), 8).ok);
+}
+
+TEST(frl_rules)
+{
+    const Timing uhd60 = synthetic::timing(594000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true);
+    // 10 bpc over 6G x3 would have to borrow 692 tri-bytes; the limit is 400.
+    CHECK(!frlFits(FrlRate::R6x3, uhd60, 10, kFrlAudioPacketsPerSecond).ok);
+    CHECK(frlFits(FrlRate::R6x4, uhd60, 10, kFrlAudioPacketsPerSecond).ok);
+    // The blanking must hold 32 tri-bytes plus 32 for each audio packet.
+    Timing narrow = uhd60;
+    narrow.hBlank = 63;
+    CHECK(!frlFits(FrlRate::R12x4, narrow, 8, 0).ok);
+    narrow.hBlank = 64;
+    CHECK(frlFits(FrlRate::R12x4, narrow, 8, 0).ok);
+    CHECK(!frlFits(FrlRate::R12x4, narrow, 8, 768000).ok);
+    // One rule decides each of these. 192,000 audio packets a second everywhere.
+    const auto line = [](uint64_t clockHz, uint16_t hActive, uint16_t hBlank) {
+        Timing t = synthetic::timing(100000, hActive, 8, 8, static_cast<uint16_t>(hActive + hBlank), 1440, 3, 5, 1481, true, false);
+        t.pixelClockHz = clockHz;
+        return t;
+    };
+    // Borrowing: 760 tri-bytes, the limit is 400 (capacity alone would allow it).
+    CHECK(!frlFits(FrlRate::R6x4, line(950400000, 7680, 1120), 8, kFrlAudioPacketsPerSecond).ok);
+    // Compression savings: without them this doesn't fit. 62 tri-bytes are borrowed.
+    const FrlFit saving = frlFits(FrlRate::R6x3, line(664672800, 2560, 160), 8, kFrlAudioPacketsPerSecond);
+    CHECK(saving.ok);
+    CHECK_EQ(saving.borrowed, 62);
+    // Capacity: nothing is borrowed beyond the limit, but the payload doesn't fit.
+    CHECK(!frlFits(FrlRate::R6x4, line(966796800, 2560, 160), 8, kFrlAudioPacketsPerSecond).ok);
+    // Frozen edges: the margin of 4 characters in the savings, the 7 in the reserve, the 1001/1000 audio tolerance. Each
+    // of these fits if that one constant is dropped. (No timing is known where the blanking-time check alone decides.)
+    CHECK(!frlFits(FrlRate::R6x3, line(680275899, 1920, 152), 8, kFrlAudioPacketsPerSecond).ok);
+    CHECK(!frlFits(FrlRate::R6x3, line(538699698, 2560, 144), 10, kFrlAudioPacketsPerSecond).ok);
+    CHECK(!frlFits(FrlRate::R3x3, line(77838136, 5120, 496), 8, kFrlAudioPacketsPerSecond).ok);
+    // A clock that would overflow the arithmetic is refused.
+    for (const uint64_t clock : {uint64_t{1} << 63, (uint64_t{1} << 40) + 1, ~uint64_t{0}}) {
+        Timing t = uhd60;
+        t.pixelClockHz = clock;
+        CHECK(!frlFits(FrlRate::R12x4, t, 8, kFrlAudioPacketsPerSecond).ok);
+    }
+    // Nothing to send, unknown depths, unknown rates and interlaced timings don't fit.
+    Timing none = uhd60;
+    none.pixelClockHz = 0;
+    CHECK(!frlFits(FrlRate::R12x4, none, 8, 0).ok);
+    none = uhd60;
+    none.interlaced = true;
+    CHECK(!frlFits(FrlRate::R12x4, none, 8, 0).ok);
+    CHECK(!frlFits(FrlRate::R12x4, uhd60, 9, 0).ok);
+    CHECK(!frlFits(FrlRate::None, uhd60, 8, 0).ok);
+    CHECK(!frlFits(static_cast<FrlRate>(7), uhd60, 8, 0).ok);
+}
+
 // macOS can propose a timing that no EDID declared. An absurd clock is refused instead of overflowing.
 TEST(absurd_clocks_are_not_planned)
 {
@@ -189,6 +281,25 @@ TEST(absurd_clocks_are_not_planned)
         }
     }
     t.pixelClockHz = uint64_t{1} << 40; // the largest clock that is still looked at: too fast for any link, but no overflow
-    CHECK(!planDpLink(kSink, t, 16).ok);
-    CHECK(!planHdmiLink(hdmi, t, 16).ok);
+    for (const unsigned bits : {1u, 8u, 16u, 255u}) {
+        const auto bpc = static_cast<uint8_t>(bits);
+        CHECK(!planDpLink(kSink, t, bpc).ok);
+        CHECK(!planHdmiLink(hdmi, t, bpc).ok);
+        CHECK_EQ(planDpLink(kSink, t, bpc).requiredBps, (uint64_t{1} << 40) * 3 * bits);
+        CHECK_EQ(planHdmiLink(hdmi, t, bpc).payloadBps, (uint64_t{1} << 40) * 3 * bits);
+    }
+    t.pixelClockHz++;
+    CHECK_EQ(planDpLink(kSink, t, 8).requiredBps, 0u);
+    CHECK_EQ(planHdmiLink(hdmi, t, 8).payloadBps, 0u);
+}
+
+TEST(a_depth_of_zero_bits_is_not_planned)
+{
+    const Timing t = rate1440(241500, 1481);
+    const HdmiSink hdmi{600, true, FrlRate::R12x4};
+    CHECK(planDpLink(kSink, t, 8).ok && planHdmiLink(hdmi, t, 8).ok);
+    CHECK(!planDpLink(kSink, t, 0).ok);
+    CHECK(!planHdmiLink(hdmi, t, 0).ok);
+    CHECK(frlFits(FrlRate::R12x4, t, 8, kFrlAudioPacketsPerSecond).ok);
+    CHECK(!frlFits(FrlRate::R12x4, t, 0, kFrlAudioPacketsPerSecond).ok);
 }

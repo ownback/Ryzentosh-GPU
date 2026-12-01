@@ -17,7 +17,7 @@ User space ships as separate bundles: Metal, OpenGL, OpenCL, the Vulkan (RADV) I
 | Path | What | Rules |
 |---|---|---|
 | `src/framebuffer/edid/` | EDID 1.3/1.4, CTA-861 and DisplayID parser (`EdidParser.h`), timing tables (DMT, CTA-861, established) and formulas (CVT, GTF), mode-list builder plus VRR and HDR capability queries (`ModeList.h`) | Kext-safe: no IOKit, allocation, exceptions, RTTI, STL or floating point. `DisplayInfo` and `ModeList` are several KiB: heap only in the kernel. Serial numbers are never extracted. |
-| `src/framebuffer/link/` | Link planner: DisplayPort rate, lanes and DSC; HDMI TMDS or FRL (`LinkPlan.h`). FRL rate selection is open. | Kext-safe, as above |
+| `src/framebuffer/link/` | Link planner: DisplayPort rate, lanes and DSC; HDMI TMDS or the slowest FRL rate that fits (`LinkPlan.h`). | Kext-safe, as above |
 | `tests/host/` | Unit tests, mutation fuzzing, synthetic EDIDs, and the ground-truth tests against bridge 0005 (`RYZENTOSH_BRIDGE_DIR`) | Host only |
 | `tools/edidtool/` | `edid-modes`: prints modes, links, VRR and HDR next to the Linux captures | Host only, read-only, never prints serials |
 

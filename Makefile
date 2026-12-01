@@ -4,7 +4,8 @@
 
 CXX      ?= clang++
 BUILD    := build
-SRCS     := $(wildcard src/framebuffer/edid/*.cpp src/framebuffer/link/*.cpp)
+SRCS     := $(wildcard src/framebuffer/edid/*.cpp src/framebuffer/link/*.cpp src/framebuffer/display/*.cpp \
+              src/framebuffer/color/*.cpp)
 HDRS     := $(wildcard src/framebuffer/*/*.h tests/host/*.h tools/edidtool/*.h)
 TESTS    := $(wildcard tests/host/*.cpp) tools/edidtool/linux_capture.cpp
 WARN     := -Wall -Wextra -Werror -Wshadow
