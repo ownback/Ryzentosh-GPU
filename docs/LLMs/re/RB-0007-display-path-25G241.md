@@ -103,7 +103,7 @@ The aux KC is loaded 17 to 22 ms after the system KC in the same thread. "Marked
 |---|---|---|
 | NVRAM | `phxfb-squat` = 1 (stays set: the daemon logs that macOS can't clear it because of OpenCore's DisableVariableWrite) | `nvram -p`, `/var/log/phxboot.log` |
 | dGPU (`VGA@0` in ioreg) | `PhxFBSquatter` (VermilionBoot, EFI-injected; `OSBundleRequired` Root, category `IOFramebuffer`, score 30000, `IONameMatch` `display`, PCI id match) holds the category; `!registered`, no child | `ioreg -l`; `OSBundleRequired` from its Info.plist [O], EFI-injected from `kmutil showloaded` |
-| Framebuffer | `PhxAMDFB` (VermilionAccel, auxiliary KC) on a `PhxDisplay` nub that NMXAccel publishes; `IONDRVFramebuffer` has 0 instances | `ioreg -l` |
+| Framebuffer | `PhxAMDFB` (VermilionAccel, auxiliary KC) on a `PhxDisplay` nub that NMXAccel publishes; `IONDRVFramebuffer` has 0 instances | `ioreg -l`; publisher from Vermilion's source [O] |
 | When the screen appears | after the boot daemon's bring-up, claim and display arm, ~14 s after WindowServer started; Vermilion's docs: dark until then | daemon log, unified log; [O] Vermilion notes |
 
 Vermilion's source and notes are study-only facts for us (not copied). The squatter shows that a boot-KC class can take the `IOFramebuffer` category before IONDRV, and that a framebuffer from the auxiliary KC can attach to a separate nub. It doesn't show a core that gives the category back.
