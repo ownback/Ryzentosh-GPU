@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026 ownback and the Ryzentosh contributors.
+//
+// The expected links are what Linux 7.2 amdgpu used on the reference machine (RB-0006).
+
+#include "check.h"
+#include "synthetic_edid.h"
+
+#include "../../src/framebuffer/edid/EdidParser.h"
+#include "../../src/framebuffer/link/LinkPlan.h"
+
+#include <memory>
+
+using namespace rgpu;
+
+namespace {
+
+// The reference monitor's DPCD: HBR3 x4, FEC, DSC 1.2 with 1/2/4/8 slices, 340 MPixel/s per slice, 2560 wide slices.
+constexpr DpSink kSink = {DpRate::Hbr3, 4, true, true, 0x3b, 340, 2560, 12};
+
+Timing rate1440(uint32_t clockKHz, uint16_t vt) { return synthetic::timing(clockKHz, 2560, 48, 32, 2720, 1440, 3, 5, vt, true, false); }
+
+} // namespace
+
+TEST(dp_links_match_linux)
+{
+    const Timing p60 = rate1440(241500, 1481), p120 = rate1440(497750, 1525), p144 = rate1440(593750, 1516),
+                 p240 = rate1440(1056750, 1619);
+    const Timing fhd60 = synthetic::timing(148500, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true);
+    const Timing fhd120 = synthetic::timing(297000, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true);
+    const Timing sxga75 = synthetic::timing(135000, 1280, 16, 144, 1688, 1024, 1, 3, 1066, true, true);
+    const Timing xga = synthetic::timing(65000, 1024, 24, 136, 1344, 768, 3, 6, 806, false, false);
+    const Timing svga = synthetic::timing(40000, 800, 40, 128, 1056, 600, 1, 4, 628, true, true);
+    const Timing vga = synthetic::timing(25175, 640, 16, 96, 800, 480, 10, 2, 525, false, false);
+    const struct {
+        const Timing &t;
+        uint8_t bpc;
+        DpRate rate;
+        uint8_t lanes;
+        bool dsc;
+    } rows[] = {
+        {p60, 8, DpRate::Hbr, 4, false},    {p120, 8, DpRate::Hbr2, 4, false},  {p144, 8, DpRate::Hbr2, 4, false},
+        {p240, 8, DpRate::Hbr3, 4, true},   {fhd60, 8, DpRate::Rbr, 4, false},  {fhd120, 8, DpRate::Hbr, 4, false},
+        {sxga75, 8, DpRate::Rbr, 4, false}, {xga, 8, DpRate::Rbr, 2, false},    {svga, 8, DpRate::Rbr, 1, false},
+        {vga, 8, DpRate::Rbr, 1, false},    {p60, 10, DpRate::Hbr, 4, false},   {p120, 10, DpRate::Hbr2, 4, false},
+        {p240, 10, DpRate::Hbr3, 4, true},  {fhd60, 10, DpRate::Rbr, 4, false}, {fhd120, 10, DpRate::Hbr2, 4, false},
+    };
+    for (const auto &r : rows) {
+        const DpLinkPlan plan = planDpLink(kSink, r.t, r.bpc);
+        CHECK(plan.ok);
+        CHECK(plan.rate == r.rate);
+        CHECK_EQ(plan.lanes, r.lanes);
+        CHECK_EQ(plan.dsc, r.dsc);
+        CHECK(plan.availableBps >= plan.requiredBps);
+    }
+    const DpLinkPlan dsc = planDpLink(kSink, p240, 8);
+    CHECK_EQ(dsc.dscBppX16, 256);
+    CHECK_EQ(dsc.dscSlices, 4); // 4 slices of 640 pixels, as captured
+}
+
+TEST(fec_overhead_forces_dsc_at_240_hz)
+{
+    const Timing p240 = rate1440(1056750, 1619);
+    DpSink sink = kSink;
+    sink.fec = false; // without FEC the uncompressed 8 bpc mode fits HBR3 x4 (25.36 of 25.92 Gbit/s)
+    const DpLinkPlan plan = planDpLink(sink, p240, 8);
+    CHECK(plan.ok && !plan.dsc);
+    CHECK(!planDpLink(sink, p240, 10).ok); // and DSC needs FEC
+}
+
+TEST(dp_sink_limits)
+{
+    const Timing p240 = rate1440(1056750, 1619);
+    DpSink sink = kSink;
+    sink.dsc = false;
+    CHECK(!planDpLink(sink, p240, 8).ok);
+    sink = kSink;
+    sink.maxLanes = 2;
+    const DpLinkPlan two = planDpLink(sink, p240, 8); // 12.57 Gbit/s leaves 11.9 bpp
+    CHECK(two.ok && two.dsc);
+    CHECK_EQ(two.dscBppX16, 190);
+    sink.maxRate = DpRate::Hbr;
+    CHECK(!planDpLink(sink, p240, 8).ok); // under 8 bpp
+    sink = kSink;
+    sink.dscMaxBpc = 8;
+    CHECK(!planDpLink(sink, p240, 10).ok);
+    sink = kSink;
+    sink.dscSliceCaps = 0x01;
+    CHECK(!planDpLink(sink, p240, 8).ok); // one slice can't carry 1056 MPixel/s
+}
+
+TEST(dsc_slices_divide_the_line)
+{
+    // 2560 wide needs 4 of the sink's 1/2/4/6/8 slices at 340 MPixel/s each; a 3840 line takes 4 at 1.2 GPixel/s.
+    const Timing p240 = rate1440(1056750, 1619);
+    CHECK_EQ(planDpLink(kSink, p240, 8).dscSlices, 4);
+    DpSink sink = kSink;
+    sink.dscSliceCaps = 0x30; // 6 and 8 only
+    CHECK_EQ(planDpLink(sink, p240, 8).dscSlices, 8); // 2560 isn't divisible by 6
+    const Timing wide = synthetic::timing(1200000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true);
+    CHECK_EQ(planDpLink(sink, wide, 8).dscSlices, 6);
+    sink.dscSliceCaps = 0x10; // 6 only, and 2560 isn't divisible by it
+    CHECK(!planDpLink(sink, p240, 8).ok);
+    Timing interlaced = p240;
+    interlaced.interlaced = true;
+    CHECK(!planDpLink(kSink, interlaced, 8).ok);
+}
+
+TEST(dp_fec_margin)
+{
+    // Between 97 % (amdgpu) and 97.6 % (the standard) of HBR3 x4, 8 bpc: compressed, as amdgpu does.
+    const DpLinkPlan between = planDpLink(kSink, rate1440(1050000, 1619), 8);
+    CHECK(between.ok && between.dsc);
+    const DpLinkPlan below = planDpLink(kSink, rate1440(1047000, 1619), 8);
+    CHECK(below.ok && !below.dsc);
+}
+
+TEST(hdmi_links_match_linux)
+{
+    const auto edid = synthetic::referenceHdmi();
+    auto info = std::make_unique<DisplayInfo>();
+    CHECK(parseEdid(edid.data(), edid.size(), 0, info.get()) == EdidError::None);
+    const HdmiSink sink = hdmiSink(*info);
+    CHECK_EQ(sink.maxTmdsMHz, 600);
+    CHECK(sink.scdc);
+    const Timing uhd60 = synthetic::timing(594000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true);
+    const Timing uhd30 = synthetic::timing(297000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true);
+    const Timing uhd120 = synthetic::timing(1188000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true);
+    const Timing fhd120 = synthetic::timing(297000, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true);
+    const struct {
+        Timing t;
+        uint8_t bpc;
+        HdmiMode mode;
+    } rows[] = {
+        {rate1440(241500, 1481), 8, HdmiMode::Tmds},          {rate1440(497750, 1525), 8, HdmiMode::TmdsScrambled},
+        {rate1440(593750, 1516), 8, HdmiMode::TmdsScrambled}, {rate1440(1056750, 1619), 8, HdmiMode::Frl},
+        {uhd30, 8, HdmiMode::Tmds},                           {uhd60, 8, HdmiMode::TmdsScrambled},
+        {uhd120, 8, HdmiMode::Frl},                           {rate1440(241500, 1481), 10, HdmiMode::Tmds},
+        {rate1440(497750, 1525), 10, HdmiMode::Frl},          {rate1440(1056750, 1619), 10, HdmiMode::Frl},
+        {fhd120, 10, HdmiMode::TmdsScrambled},                {fhd120, 8, HdmiMode::Tmds},
+    };
+    for (const auto &r : rows) {
+        const HdmiLinkPlan plan = planHdmiLink(sink, r.t, r.bpc);
+        CHECK(plan.mode == r.mode);
+        CHECK_EQ(plan.ok, r.mode != HdmiMode::Frl); // FRL rates aren't chosen yet
+    }
+}
+
+TEST(hdmi_planner_says_no)
+{
+    // HDMI 1.4: 300 MHz TMDS, no HDMI Forum block. 1440p144 (594 MHz) must not be offered, even though it looks like FRL.
+    HdmiSink old{300, false, FrlRate::None};
+    const Timing p144 = rate1440(593750, 1516);
+    CHECK(!planHdmiLink(old, p144, 8).ok);
+    const Timing uhd30 = synthetic::timing(297000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true);
+    CHECK(planHdmiLink(old, uhd30, 8).ok);
+    CHECK(!planHdmiLink(old, uhd30, 10).ok); // 371 Mcsc
+    // A vendor block that claims 600 MHz without an HDMI Forum block: scrambling can't be set up.
+    old.maxTmdsMHz = 600;
+    CHECK(!planHdmiLink(old, p144, 8).ok);
+
+    // hdmiSink() limits what such a display declares. 1920x1080@60 fits; 4K60 and 1440p144 don't.
+    synthetic::BaseOptions o;
+    o.revision = 3;
+    o.extensions = 1;
+    const synthetic::Bytes vendor = {0x03, 0x0c, 0x00, 0x10, 0x00, 0xb8, 120}; // 600 MHz, deep colour 30/36
+    const synthetic::Bytes edid = synthetic::join({synthetic::base(o), synthetic::cta(0, {synthetic::dataBlock(3, vendor)}, {})});
+    auto info = std::make_unique<DisplayInfo>();
+    CHECK(parseEdid(edid.data(), edid.size(), 0, info.get()) == EdidError::None);
+    const HdmiSink sink = hdmiSink(*info);
+    CHECK_EQ(sink.maxTmdsMHz, 340);
+    CHECK(!sink.scdc);
+    CHECK(sink.maxFrl == FrlRate::None);
+    CHECK(planHdmiLink(sink, synthetic::timing(148500, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true), 8).ok);
+    CHECK(!planHdmiLink(sink, p144, 8).ok);
+    CHECK(!planHdmiLink(sink, synthetic::timing(594000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true), 8).ok);
+}
+
+// macOS can propose a timing that no EDID declared. An absurd clock is refused instead of overflowing.
+TEST(absurd_clocks_are_not_planned)
+{
+    Timing t = rate1440(241500, 1481);
+    HdmiSink hdmi{600, true, FrlRate::R12x4};
+    for (const uint64_t clock : {uint64_t{0}, (uint64_t{1} << 40) + 1, uint64_t{1} << 61, uint64_t{1} << 63, ~uint64_t{0}}) {
+        t.pixelClockHz = clock;
+        for (const uint8_t bits : {uint8_t{8}, uint8_t{10}, uint8_t{16}}) {
+            CHECK(!planDpLink(kSink, t, bits).ok);
+            CHECK(!planHdmiLink(hdmi, t, bits).ok);
+        }
+    }
+    t.pixelClockHz = uint64_t{1} << 40; // the largest clock that is still looked at: too fast for any link, but no overflow
+    CHECK(!planDpLink(kSink, t, 16).ok);
+    CHECK(!planHdmiLink(hdmi, t, 16).ok);
+}
