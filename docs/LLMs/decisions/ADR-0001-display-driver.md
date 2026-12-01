@@ -10,50 +10,70 @@ Legend: [V] verified (the RB says how), [I] inferred, **OWNER** needs the owner'
 
 A framebuffer for the RX 7900 XTX on 25G241, later also for the Raphael iGPU, that reaches what the same monitor reaches elsewhere: all modes it can really show, 10-bit, HDR10 over DP at 1440p@240, VRR 48(60)-240 on DP, hot-plug, sleep/wake. Parity reference: an AMD GPU in a Mac Pro. The first milestone (M1.0) is **software-composited desktop on our framebuffer**, with no Metal.
 
-## Decision 1: where the code lives. OWNER, no choice is made here
+## Decision 1: where the code lives. Not ready for a decision
 
-[V] (RB-0007 §1): IOGraphicsFamily and IOAcceleratorFamily2 are in the **system** KC, and OpenCore links injected kexts only against the **boot** KC. So the kext the layout promises, "RyzentoshGPU.kext in `EFI/OC/Kexts`", cannot be linked as an `IOFramebuffer` or `IOAccelerator` subclass. This changes EFI-END-STATE, so it is the owner's call.
+**This section replaces an earlier version that recommended probes "G1" and "G2" and an option (a). All three are withdrawn:** G2 was not harmless (it writes to `/Library/Extensions` and rebuilds the auxiliary KC that the known-good's own framebuffer lives in), G1 tested nothing useful, and (a) does not work (below). Found by the independent review.
 
-| | (a) One kext in EFI/OC, class reached at run time | (b) One kext in /Library/Extensions (auxiliary KC) | (c) Split: early kext in EFI, graphics classes in the auxiliary KC |
+### The problem
+
+[V] (RB-0007 §1) IOGraphicsFamily and IOAcceleratorFamily2 are in the **system** KC. OpenCore links injected kexts only against the **boot** KC. So "one RyzentoshGPU.kext in `EFI/OC/Kexts`" can't be an `IOFramebuffer` or `IOAccelerator` subclass. EFI-END-STATE's row is provisional until this is solved.
+
+### Facts the options rest on
+
+| Fact | Mark |
+|---|---|
+| Boot order: boot KC, then system KC, then auxiliary KC. The kernel refuses the auxiliary KC before the system KC | [V] xnu-12377.1.9 `OSKext.cpp` (an older point release than the installed 12377.161.15) |
+| One driver per match category. Candidates of one matching pass are tried by score; if `start` fails, the next one is tried. A category that already has a client is **not** taken over later (the replacement rule covers only boot-KC drivers on the root-media path) | [V] `IOService.cpp`, same release |
+| IONDRV: category `IOFramebuffer`, scores 20000 (name `display`) and 0 (PCI class), `OSBundleRequired` = Safe Boot. Apple's AMD wrangler: same category, score 60000 | [V] KDK Info.plists |
+| Safe Mode loads only kexts whose `OSBundleRequired` is Root, Local-Root, Network-Root, Safe Boot or Console | [V] `OSKext.cpp` |
+| The auxiliary KC on this machine holds `org.vermilion.accel`, the known-good's framebuffer and accelerator | [V] `kmutil showloaded` |
+| In 6 of 6 logged boots (27 Nov to 1 Dec) that kext was marked loadable 7.1 to 8.8 s after the kernel started and 4.0 to 5.5 s after WindowServer's first log line | [V] unified log, times to about 1 s |
+| Whether WindowServer's `IOKitWaitQuiet` was still waiting at that moment | unknown |
+| `kmutil trigger-panic-medic` (Recovery only) removes the **whole** auxiliary collection and **all** kext approvals | [V] man page |
+| `AAPL,iokit-ndrv` is a marker IONDRV sets, not a hook for a driver of ours | [V] KDK disassembly |
+| `IOFramebuffer` is abstract (`MetaClass::alloc` returns NULL); a class object created outside a kext's load window is logged and not registered | [V] KDK; `OSMetaClass.cpp` |
+
+### Options
+
+- **(a) One kext in the EFI that reaches the class at run time: rejected.** The base class is abstract, its constructor and class object are not exported to an injected kext, and a subclass can't be registered after loading. What remains is resolving private symbols in the running kernel, which the parity rule forbids.
+- **(b) One kext in `/Library/Extensions` (auxiliary KC).** Normal linking. IONDRV (system KC) owns the category before our kext arrives [I, from the two rules above], so (b) works only if something keeps IONDRV off, and the known static way (`AAPL,iokit-ignore-ndrv` in the EFI) also applies in boots where our kext does not exist.
+- **(c) Early core in the EFI (boot KC) plus a framebuffer adapter in the auxiliary KC.** The core takes the `IOFramebuffer` category by score, as Apple's wrangler does, and offers a nub to the adapter. If the gate is missing, the core's `probe` returns NULL and IONDRV attaches as today. If the adapter does not show up, the core has to give the device back (a watchdog that terminates the core so that IONDRV matches again). That watchdog is unproven.
+- **Static `AAPL,iokit-ignore-ndrv` is never shipped in any option.**
+
+### What happens in each kind of boot
+
+"Candidate" = the internal slot chosen with F8. "Known-good" = the USB stick, the BIOS default, today with the Vermilion kexts.
+
+| Boot | (b) with static ignore-ndrv | (c) with score and watchdog | How to get the picture back |
 |---|---|---|---|
-| **How** | Injected kext (no IOGraphicsFamily in OSBundleLibraries) finds `IOFramebuffer`'s metaclass at run time (`OSMetaClass::getMetaClassWithName`, a public KPI) and builds its subclass by hand: own `OSMetaClass` object plus a vtable derived from IOFramebuffer's | RyzentoshGPU.kext in `/Library/Extensions`, normal link against IOGraphicsFamily and IOAcceleratorFamily2 | Boot-KC kext: PCI wrangler, HW services, DCN code, firmware, ADR-0005 power. Auxiliary-KC kext: thin adapter with the `IOFramebuffer` and accelerator classes, which talks to the core through a versioned interface handed over as an IOService object/function table |
-| **What it needs** | No SIP change; `DeviceProperties`/`config.plist` only. **Private ABI**: layout of IOFramebuffer's vtable and its constructor/base methods, found at run time | SIP bits 0x1 (untrusted) and 0x200 (unapproved) stay on, one-time approval in System Settings, a reboot for every update (RB-0007 §4) | Same as (b), plus the OpenCore entry of (a) without private ABI |
-| **Interaction with ADR-0004** | Independent. Kernel side needs no AMFI relaxation | Independent of AMFI, but adds SIP bits to the ADR-0004 end state ("SIP as far on as the AMFI exception allows") | Same as (b) |
-| **"One repo = one kext", kext in EFI** | Kept, both | One kext kept; its place in the EFI is lost (Ryzentosh-POST must install it) | Broken: two kexts, two install paths, versions must match |
-| **Parity / no workarounds** | **Breaks it**: hand-built vtable and constructor are a private-symbol workaround, broken by any macOS update that changes the class. No public header promises it | Kept as far as the kernel side goes (kexts in the auxiliary KC are the documented route). A real Mac's AMD driver is in the system KC, which we can't join | Adapter kept clean; the cross-kext interface is ours |
-| **Boot without a display: what happens** | Kext fails early: the framebuffer is missing and the firmware console stays; panic or power-cycle returns to the USB known-good. Nothing persists outside the EFI. **Cleanest rollback** | The kext and the auxiliary KC live on the Data volume, so they load in **every** boot, USB known-good included, unless gated. A panic at load loops both. Recovery is `kmutil trigger-panic-medic` in macOS Recovery, or removing the kext | Adapter is inert unless the core publishes its nub (USB known-good has no core): same protection as (a) for the logic, but a load-time fault in the adapter still affects every boot, as in (b) |
-| **Where it runs first** | Earliest | After the Data volume mounts; must appear before `IOKitWaitQuiet` (unmeasured) | Core early, adapter late: the same timing question |
-| **Today's precedent** | none | Vermilion (`VermilionAccel`) does exactly this and works, with a daemon that reloads the kext when it is missing | Vermilion (`VermilionBoot` + `VermilionAccel`) is this split |
+| Candidate, normal | Dark from the kernel's console handover until our kext attaches (at least 7 to 9 s). If it doesn't load: black | Dark until the adapter attaches; if it doesn't, IONDRV returns after the watchdog time [I, unproven] | Power-cycle; the USB boots by default |
+| Candidate, Safe Mode | Black: our kext isn't loaded [I] and IONDRV is kept off | IONDRV, as today, if the core leaves `OSBundleRequired` unset so it isn't loaded [V for the rule, I for our case] | Power-cycle |
+| Recovery or installer started from the candidate | Black: no auxiliary KC [I], IONDRV kept off | IONDRV after the watchdog time [I], if OpenCore injects the core there at all [I] | Power-cycle. **Rule: Recovery is never started from the candidate** |
+| Known-good, normal | Our kext is present but inert without the candidate's property. **If our kext crashes at load, or the rebuild of the auxiliary KC fails, the known-good is affected too** | Same for the adapter; the core isn't there | See "the open hole" |
+| Known-good, Recovery | As today | As today | **What it shows today is not known** |
+| Known-good, Safe Mode | As today | As today | **What it shows today is not known** |
+| macOS update or installer reboots | They run through the BIOS default, so the known-good | Same | As the known-good |
+
+**The open hole.** The known-good's picture depends on the same auxiliary KC that (b) and (c) have to change. If a change breaks it, rescue goes through Recovery, and it is not known whether Recovery shows a picture on this machine today (it starts through the same known-good EFI). `trigger-panic-medic` would also remove Vermilion's kext, so it is not a way back to the known-good; afterwards the approvals have to be given again.
+
+### What has to be known first (nothing here changes the machine except where stated)
+
+| # | Question | How | Who |
+|---|---|---|---|
+| Q1 | Do Recovery and Safe Mode via the known-good show a picture today? | Look, at a reboot that happens anyway | owner |
+| Q2 | What does the known-good show when its auxiliary kext does not load (Vermilion's notes say that happens)? | Read the notes as facts | Lead |
+| Q3 | Was `IOKitWaitQuiet` over before the auxiliary KC arrived? | Existing logs | Lead |
+| Q4 | Can a saved auxiliary KC be put back, and from where? | Documentation, then only on the test installation (Q6) | Lead, owner |
+| Q5 | Does a core that gives the device back really let IONDRV attach again? | Test installation | owner boot |
+| Q6 | **A separate macOS installation for tests** (own volume group or disk, so its auxiliary KC and approvals are not the known-good's) | Needs space or a disk | owner |
+
+**Lead's leaning (not a recommendation):** no option is ready. If the questions come out well, (c) looks better than (b), because Safe Mode, Recovery and a boot without the adapter fall back to IONDRV by construction instead of by an EFI property. Nothing that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` should run on the installation the known-good boots from; Q6 comes first.
 
 ### In plain words (for the owner)
 
-The driver must use Apple's graphics base classes. They sit in a part of macOS that our bootloader (OpenCore) can't link kexts against. So the kext can't simply live in `EFI/OC/Kexts` the normal way. Three ways out:
+Apple's graphics base classes sit in a part of macOS that our bootloader can't link against. A driver that uses them must be installed on the Mac itself, in a collection of extra kexts. Today's display driver for the USB known-good lives in that same collection. If we change the collection and something goes wrong, both the test setup and your known-good can lose the picture, and I don't know whether Recovery would still show one. So I'm not asking you to choose yet. The safe way forward is a second macOS installation, used only for tests, so that a mistake there can't reach the one you work on. Until then the work that needs no kext goes on.
 
-- **(a) Keep it in the EFI, and find Apple's classes while running.** You see nothing different: nothing to install or approve, SIP stays as far on as today plans. If a boot goes wrong, power-cycle and the USB boots as always. The price is technical: the driver has to imitate an Apple class by hand, with no promise from Apple that the layout stays the same, and our rules call that a workaround. A macOS update could break it, and nobody has tested it on this machine.
-- **(b) One normal kext, installed on the Mac instead of the EFI.** Easiest to build. You must approve it once in System Settings and again after an update, and SIP has to keep two relaxations (the ones you have today). The kext is on the Mac's data volume, so it is present in **every** boot including the USB known-good. We make it do nothing unless the candidate EFI asks for it, but if the kext itself crashes while loading, both boots are affected; the fix is macOS Recovery (`kmutil trigger-panic-medic`).
-- **(c) Two kexts:** a small base kext in the EFI, plus an adapter installed on the Mac. The base can start early and rolls back by power-cycle; the adapter has the same approval and SIP cost as (b), and two kexts have to match. Today's Vermilion setup works like this.
-
-*Rollback without a picture:* for all three, the first test boots use the candidate slot only (F8), so a hang is a power-cycle back to the USB. The exception is a crash in (b)/(c)'s installed kext at load time, which needs Recovery.
-
-*Cost against ADR-0004 option A:* A's AMFI relaxation is for the user-space Metal bundle only, and it is independent of this choice. (a) adds nothing. (b) and (c) keep SIP bits 0x1 and 0x200 (kext signing and approval); they do not need AMFI changes. Nothing here touches Apple Secure Boot beyond what OpenCore injection already implies.
-
-*What is verified and what is inferred:* verified on 25G241 (RB-0007 §1, §2, §4, with the commands): where the classes live; that an OpenCore-injected kext is linked against the boot KC only (OpenCore source, and RedNavi's observed failure); that macOS documents the auxiliary-KC route and its reboot-and-approve rule; that Vermilion runs on this machine as the (c) shape; that IONDRV can be kept off with `AAPL,iokit-ignore-ndrv`. Inferred: that an auxiliary kext can't link against an injected kext; that Vermilion's "does not always load" has no known cause; that (a)'s hand-built class is workable at all; that a crash at load loops both boots.
-
-**Lead's recommendation (a recommendation, not a decision):** run G1 and G2 first, because they answer the two unknowns cheaply. If G2 shows the kext loads on every boot before WindowServer's wait, I'd choose **(b)**: one normal kext, normal linking, and the documented Apple route for third-party kexts; the gating makes the USB boot inert, and the SIP cost stays what it is today. Go to **(c)** only if the base must start before the data volume mounts (for example for firmware or power). Choose **(a)** only if G2 fails and G1 shows the class can be reached: it keeps the layout and SIP, but it carries the rule-breaking private ABI. If the owner wants the EFI layout kept above all, the answer is (a), with that cost accepted.
-
-[I] Extra points for the owner:
-- "Runtime class" (a) is the only option that keeps the layout and the SIP end state, and it is the only one whose core mechanism nobody has tested here. Before committing to it, cheap read-only experiments (below, G1) can show whether the metaclass exists at all when the kext runs. Building the vtable is much more work than the probe.
-- Option (b)/(c) need the sleeping question "does the auxiliary KC kext load in time" answered (G2); Vermilion's notes say it sometimes does not load at boot.
-- [V] (RB-0007 §2) IONDRV does not need to be beaten: the provider property `AAPL,iokit-ignore-ndrv` makes `IONDRVFramebuffer::probe` fail, so a config.plist `DeviceProperties` entry on the GPU's PCI path can keep the firmware framebuffer away **in the candidate only**. That avoids a "squatter" service. Without IONDRV and without our framebuffer, the screen is dark from that point: use it only together with a working one.
-
-Gate experiments, read-only or inert, both need a kext build/load and an owner boot (so: after this ADR is accepted):
-- **G1** (for a and c): an injected probe kext with no graphics dependency logs once, at `IOService::start`, whether `getMetaClassWithName("IOFramebuffer")` is non-null and, if not, when it becomes so (a notification on `IOFramebuffer`'s availability via matching), and the time against `IOKitWaitQuiet`. It registers no class, no nub, no display.
-- **G2** (for b and c): an auxiliary-KC kext with an empty `IOService` that matches only when a property put there by the candidate EFI exists. Logs: boot time, attach time, whether it loads on each of three boots, whether the USB known-good boot leaves it inert.
-
-Rules that hold for all three options:
-- **Gate by construction.** The driver does nothing unless the candidate EFI provides a boot-arg and the OpenCore `DeviceProperties` entry. On the known-good USB both are absent.
-- **A kill switch** (boot-arg) checked before any register access.
-- No code in the kext may run before `start()` (no static constructors with work).
+Rules for every later option: the driver does nothing unless the candidate EFI asks for it; a kill switch is checked before any register access; no code runs before `start()`; nothing is ever written to the ESP by the driver.
 
 ## Decision 2: IOFramebuffer shape
 
