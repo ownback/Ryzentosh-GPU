@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-01 ~13:30 by the Project Lead (claude-opus-5-5 / xhigh). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-01 ~13:40 by the Project Lead (claude-opus-5-5 / xhigh). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet. Orchestrator deadlines today: ADR status by 16:15, stop at 16:30 with everything pushed; a reboot around 17:00 is likely.
@@ -9,11 +9,11 @@ Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet
 |---|---|---|
 | EDID/CTA/DisplayID parser, mode list, link planner, host tests (#17) | PR #18, squash 2d3cb13 on main | **merged 2026-12-01**; #17 closed. Branch `feat/17-edid-mode-list` may be deleted: all four children are retargeted |
 | RB-0006 display ground truth (#15), RB-0007 25G241 facts (#16) | `docs/LLMs/re/` | done; two rounds of review findings applied. RB-0007 §4 (auxiliary KC timing, six boots) and §6 (live known-good topology) are new |
-| ADR-0001 display driver (#16), RB-0004c/d, RB-0008, FairPlay checklist | PR #19 (docs), branch `research/m1-display-adr` | Fable: three "not yet", then re-check 4 "**ready after small fixes**" at 550b3ce (no blocker); all fixes applied. A last look at only those fixes is running. Needs a CHANGELOG merge with main. The conclusion stays "Decision 1 is not ready" |
+| ADR-0001 display driver (#16), RB-0004c/d, RB-0008, FairPlay checklist | PR #19 (docs, draft), branch `research/m1-display-adr` | Fable: "**ready for 64a6fde**" = fit to be shown to the owner as "Decision 1 is not ready for a decision" (five passes). After it: the reviewer's five optional additions and a merge of main (9a0120f, not reviewed as a whole; its merge commit has no co-author line). Status sent to the Orchestrator 13:35. **#19 stays draft today: the owner sees it first** (Orchestrator) |
 | PR #24 (#20) VRR/HDR10 variants, Apple timing structures, and the follow-ups of #18's final check | `feat/20-timing-twins`, base main, head 03fa0c4 | CI green, 66 tests, 12 mutations of the follow-ups all killed. **Fable check of exactly this head running.** Don't push to it. Draft until "ready" |
 | PR #26 (#21) FRL rate selection | `feat/21-frl-rate`, base #24, head 9466116 | former 9b9455a on #24's new head (`frlFits` uses the new depth check); 68 tests, `make show` ends in MATCH. After #24's squash: rebase onto main, then a Fable check |
 | PR #25 (#22) HDR metadata packets | `feat/22-hdr-metadata`, base main, head 2f01833 | same tree as c60221a in one commit; 55 tests. After #26: rebase, Fable check |
-| PR #27 (part of #23) VBIOS path parser | `feat/23-vbios`, base main, head 0e32210 | same tree as 0b32abc in one commit; 58 tests. `ground_truth_vbios` re-run once at this head with the Orchestrator's OK: passes (that permission is used up). After #25: rebase, Fable check |
+| PR #27 (part of #23) VBIOS path parser | `feat/23-vbios`, base main, head 0e32210 | same tree as 0b32abc in one commit; 58 tests. `ground_truth_vbios` re-run once at this head with the Orchestrator's OK: passes (that permission is used up). **CI has not run on this head** (no run was triggered by the force-push/retarget); check that it runs on the next rebase. After #25: rebase, Fable check |
 | Bridge task 0006 (HDMI HDR@240 4:2:2, measured bpc, GravityMark repeats) | control plane `tools/bridge/inbox/0006` | drafted by this Lead; the owner decides when |
 
 ## Facts that change the plan
@@ -23,12 +23,12 @@ Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet
 - HDMI HDR at 1440p@240 is black on the owner's setup (RB-0006); not offered by default in the ADR.
 
 ## In flight (delegated Fable reviews, claude-fable-5-2 / high; they wake the Lead)
-- ADR-0001 re-check 4 (550b3ce): task id ends in `d4f162f7-7dbd-4b3e-83c3-a5ffc2040ca2`.
+- (ADR-0001: none running, done.)
 - #24 at 03fa0c4: task id ends in `b9a62ba9-5fcb-498f-af2b-b35f2931484f`.
 If a child hit the usage limit, read it with `task_status`; it may resume by itself, otherwise start a new one with the same brief.
 
 ## Next step (exact)
-1. ADR re-check 4: apply findings; send the Orchestrator the ADR status **by 16:15** either way. It goes on the owner's 17:00 list only if a fresh re-check says "ready"; otherwise the Orchestrator says it isn't ready (the independent items are VRR floor, HDMI HDR, firmware source). After "ready": merge main into #19 (CHANGELOG conflict), then ask for the merge.
+1. ADR-0001: wait for the owner (17:00 list: optional Recovery look, allow a test installation, VRR floor, HDMI HDR@240, firmware source). Before #19 merges its head needs a check as a whole.
 2. #24: when "ready for head 03fa0c4", paste the paragraph into the PR, `gh pr ready 24`, send the Orchestrator head + squash message. It merges with `--match-head-commit`.
 3. Then #26, #25, #27, one at a time, each only after the one before is merged: put the PR's own change on main (`git rebase --onto origin/main <parent head> <branch>`; #26: parent head 03fa0c4; #25 and #27: 2d3cb13), base main. Conflicts expected in CHANGELOG, PROVENANCE, Makefile. Rebuild and run all tests after each (git doesn't see semantic conflicts: #26 broke that way once). Each needs its own Fable "ready" on its final head.
 4. FairPlay Step 0 (owner checklist): needs the owner. Reading anything under `.private` again needs a new OK.
@@ -36,7 +36,7 @@ If a child hit the usage limit, read it with `task_status`; it may resume by its
 6. For the next bridge task: a read-only IP-discovery capture for #23 (not asked for yet).
 
 ## Blockers
-- Anything that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` waits for Decision 1 and Q6. The known-good is a "squat boot" and its picture depends on the auxiliary KC (RB-0007 §6).
+- Anything that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` waits for Decision 1 and Q6. The known-good is a "squat boot" and its picture depends on the auxiliary KC (RB-0007 §6). Its daemon also runs in candidate boots on that installation and its pre-start hook looks for staged files on every EFI partition (ADR Decision 6); today's candidates keep VermilionBoot and nothing is staged (Orchestrator, read-only check 2026-12-01).
 - No feature PRs beyond #24 to #27 today (Orchestrator).
 
 ## Rules for resuming
