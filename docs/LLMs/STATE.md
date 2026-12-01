@@ -13,7 +13,7 @@ Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet
 | PR #24 (#20) VRR/HDR10 variants, Apple timing structures, follow-ups of #18 | squash d0f3689 on main | **merged 2026-12-01**; #20 closed. `feat/20-timing-twins` may be deleted. Its mode IDs had a real defect (#28), fixed in #26 |
 | PR #26 (#21, #28) FRL rate selection; mode IDs below IOGraphics' alias bit | squash fb5bcec on main | **merged 2026-12-01**; #21, #28 closed. Open from it: #29 (FRL rules no test pins), #30 (user-space handling of mode IDs, first-framebuffer checklist) |
 | PR #25 (#22) HDR metadata packets | squash 16ba8d1 on main | **merged 2026-12-01**; #22 closed. `feat/22-hdr-metadata` may be deleted. Open contract: #31 |
-| PR #27 (part of #23) VBIOS path parser, tests, #25's follow-ups | `feat/23-vbios`, base main, head 1ac1170 | Fable: "**ready for head 1ac1170**" on three conditions: CI green (met), PR text corrected (done), **someone accepts the VBIOS part-number string in `tests/host/vbios_test.cpp:775` (asked the Orchestrator 14:31, open; RB-0006 on #19 has it too)**. Still draft. Don't push. Follow-ups and named assumptions: #32. `ground_truth_vbios` passed at 0e32210; a re-run needs a new OK |
+| PR #27 (part of #23) VBIOS path parser, tests, #25's follow-ups | `feat/23-vbios`, base main, head 1ac1170 | Fable "**ready for head 1ac1170**", its three conditions met (CI green, text corrected, build-name string accepted by the Orchestrator); out of draft, **handed over for the merge 14:32**. Don't push. Must not close #23. Follow-ups and named assumptions: #32. `ground_truth_vbios` passed at 0e32210; a re-run needs a new OK |
 | Bridge task 0006 (HDMI HDR@240 4:2:2, measured bpc, GravityMark repeats) | control plane `tools/bridge/inbox/0006` | drafted by this Lead; the owner decides when |
 
 ## Facts that change the plan
@@ -29,7 +29,7 @@ If a child hit the usage limit, read it with `task_status`; it may resume by its
 
 ## Next step (exact)
 1. ADR-0001: wait for the owner (17:00 list: optional Recovery look, allow a test installation, VRR floor, HDMI HDR@240, firmware source). Before #19 merges its head needs a check as a whole.
-2. #27: the Orchestrator answers (a) accept: `gh pr ready 27`, they merge with `--match-head-commit 1ac117006e2ad18d0dbbda4dbae1e22c41fdfdd7` (must not close #23); (b) remove: read the expected string from the bridge directory, new head, new check, and the same for RB-0006 before #19. Cutoff 16:15, else tomorrow. **Rule (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the merge request.**
+2. #27: check that it was merged at 1ac1170 and that main's CI is green. **Rule (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the merge request.** Privacy rule as clarified 2026-12-01: no image bytes, table checksums or unit identity; a VBIOS build name is fine.
 3. After #27: #19 needs a check of its head as a whole, then the owner's look, then the merge. Follow-up issues: #29 (FRL tests), #30 (mode IDs in user space), #31 (HDR metadata contract), #32 (VBIOS assumptions and tests).
 4. FairPlay Step 0 (owner checklist): needs the owner. Reading anything under `.private` again needs a new OK.
 5. Owner decisions that don't depend on Decision 1: VRR floor (48, 60, or EDID copy), HDMI HDR@240 off by default, firmware source. Asked of the owner: an optional look at Recovery via the known-good (Q1; no Safe Mode, no Reset NVRAM), a separate macOS installation for tests (Q6).
