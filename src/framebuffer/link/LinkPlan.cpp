@@ -10,6 +10,12 @@ namespace {
 constexpr uint32_t kDscMaxTargetBpp = 16;
 constexpr uint32_t kDscMinTargetBpp = 8;
 
+// Beyond this no display mode is real, and the arithmetic below would overflow. EDID timings are bounded by isUsable, but
+// macOS can propose a timing of its own.
+constexpr uint64_t kMaxPlannedClockHz = uint64_t{1} << 40;
+
+bool planable(const Timing &t) { return t.pixelClockHz != 0 && t.pixelClockHz <= kMaxPlannedClockHz; }
+
 // The fewest slices that reach the pixel rate and divide the line evenly.
 uint8_t dscSliceCount(const DpSink &sink, const Timing &t)
 {
@@ -41,6 +47,8 @@ DpLinkPlan planDpLink(const DpSink &sink, const Timing &timing, uint8_t bitsPerC
     constexpr DpRate kRates[] = {DpRate::Rbr, DpRate::Hbr, DpRate::Hbr2, DpRate::Hbr3};
     constexpr uint8_t kLanes[] = {1, 2, 4};
     DpLinkPlan plan{};
+    if (!planable(timing))
+        return plan;
     plan.requiredBps = timing.pixelClockHz * 3u * bitsPerComponent;
     for (DpRate rate : kRates)
         for (uint8_t lanes : kLanes) {
@@ -89,6 +97,8 @@ HdmiSink hdmiSink(const DisplayInfo &info)
 HdmiLinkPlan planHdmiLink(const HdmiSink &sink, const Timing &timing, uint8_t bitsPerComponent)
 {
     HdmiLinkPlan plan{};
+    if (!planable(timing))
+        return plan;
     plan.tmdsCharacterHz = timing.pixelClockHz * bitsPerComponent / 8u;
     plan.payloadBps = timing.pixelClockHz * 3u * bitsPerComponent;
     if (plan.tmdsCharacterHz > static_cast<uint64_t>(sink.maxTmdsMHz) * 1000000u)

@@ -175,3 +175,20 @@ TEST(hdmi_planner_says_no)
     CHECK(!planHdmiLink(sink, p144, 8).ok);
     CHECK(!planHdmiLink(sink, synthetic::timing(594000, 3840, 176, 88, 4400, 2160, 8, 10, 2250, true, true), 8).ok);
 }
+
+// macOS can propose a timing that no EDID declared. An absurd clock is refused instead of overflowing.
+TEST(absurd_clocks_are_not_planned)
+{
+    Timing t = rate1440(241500, 1481);
+    HdmiSink hdmi{600, true, FrlRate::R12x4};
+    for (const uint64_t clock : {uint64_t{0}, (uint64_t{1} << 40) + 1, uint64_t{1} << 61, uint64_t{1} << 63, ~uint64_t{0}}) {
+        t.pixelClockHz = clock;
+        for (const uint8_t bits : {uint8_t{8}, uint8_t{10}, uint8_t{16}}) {
+            CHECK(!planDpLink(kSink, t, bits).ok);
+            CHECK(!planHdmiLink(hdmi, t, bits).ok);
+        }
+    }
+    t.pixelClockHz = uint64_t{1} << 40; // the largest clock that is still looked at: too fast for any link, but no overflow
+    CHECK(!planDpLink(kSink, t, 16).ok);
+    CHECK(!planHdmiLink(hdmi, t, 16).ok);
+}
