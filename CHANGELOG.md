@@ -3,6 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: research → alpha → beta → stable.
 
 ## [Unreleased]
+- RB-0008: display paths stated by this machine's video BIOS images (draft, 2026-12-01).
 - ADR-0001 (proposed): display driver shape, firmware, test ladder and the kernel-collection options; RB-0006 (Linux display ground truth) and RB-0007 (25G241 display facts) (2026-12-01).
 - Repository created from the Ryzentosh skeleton (2026-11-27).
 - Renamed to Ryzentosh-GPU, with Ryzentosh-iGPU merged in: one RyzentoshGPU.kext for the RX 7900 XTX and the Raphael iGPU (2026-11-27).
