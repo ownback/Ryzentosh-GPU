@@ -279,6 +279,24 @@ TEST(hdmi_vrr_without_a_maximum)
     CHECK(!declaredVrrRange(*parseExtension(synthetic::cta(0, {synthetic::dataBlock(3, none)}, {}), 3), Transport::Hdmi).supported);
 }
 
+// The minimum is in payload byte 9 with the upper bits of the maximum, whose lower byte is byte 10.
+TEST(hdmi_vrr_block_lengths)
+{
+    const auto range = [](size_t length) {
+        synthetic::Bytes vsdb = {0xd8, 0x5d, 0xc4, 0x01, 120, 0x80, 0x60, 0x00, 0x40 | 40, 0x00};
+        vsdb.resize(length);
+        const auto next = synthetic::dataBlock(2, {16}); // its header would read as a minimum of 1 Hz
+        return declaredVrrRange(*parseExtension(synthetic::cta(0, {synthetic::dataBlock(3, vsdb), next}, {}), 3), Transport::Hdmi);
+    };
+    CHECK(!range(8).supported);
+    CHECK(range(9).supported);
+    CHECK_EQ(range(9).minHz, 40);
+    CHECK_EQ(range(9).maxHz, kVrrNoMaximum); // no maximum without its lower byte
+    CHECK(range(10).supported);
+    CHECK_EQ(range(10).minHz, 40);
+    CHECK_EQ(range(10).maxHz, 256);
+}
+
 TEST(hdmi_vrr_declaration_limits)
 {
     const auto range = [](uint8_t minHz, uint16_t maxHz) {
@@ -310,6 +328,27 @@ TEST(every_ycbcr420_map_counts)
     }
     CHECK(first && third);
     CHECK_EQ(marked, 2u); // two maps, one video block: the second map is bit 2 of the block's entries
+}
+
+TEST(ycbcr420_maps_beyond_the_limit_are_dropped_with_a_warning)
+{
+    const auto parse = [](unsigned maps) {
+        std::vector<synthetic::Bytes> blocks = {synthetic::dataBlock(2, {97, 95, 93, 94, 16, 31})};
+        for (unsigned k = 0; k < maps; k++)
+            blocks.push_back(synthetic::extendedBlock(15, {static_cast<uint8_t>(1u << k)}));
+        return parseExtension(synthetic::cta(0, blocks, {}), 3);
+    };
+    const auto marked = [](const auto &info) {
+        unsigned n = 0;
+        for (uint16_t i = 0; i < info->timingCount; i++)
+            n += (info->timings[i].flags & kTimingYcbcr420Also) != 0 ? 1 : 0;
+        return n;
+    };
+    const auto four = parse(4), six = parse(6);
+    CHECK_EQ(marked(four), 4u);
+    CHECK((four->warnings & kWarnUnsupportedBlock) == 0);
+    CHECK_EQ(marked(six), 4u);
+    CHECK((six->warnings & kWarnUnsupportedBlock) != 0);
 }
 
 TEST(ycbcr420_map_may_precede_its_video_block)

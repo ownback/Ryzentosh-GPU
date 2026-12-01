@@ -14,7 +14,10 @@ constexpr uint32_t kDscMinTargetBpp = 8;
 // macOS can propose a timing of its own.
 constexpr uint64_t kMaxPlannedClockHz = uint64_t{1} << 40;
 
-bool planable(const Timing &t) { return t.pixelClockHz != 0 && t.pixelClockHz <= kMaxPlannedClockHz; }
+bool planable(const Timing &t, uint8_t bitsPerComponent)
+{
+    return t.pixelClockHz != 0 && t.pixelClockHz <= kMaxPlannedClockHz && bitsPerComponent != 0;
+}
 
 // The fewest slices that reach the pixel rate and divide the line evenly.
 uint8_t dscSliceCount(const DpSink &sink, const Timing &t)
@@ -47,7 +50,7 @@ DpLinkPlan planDpLink(const DpSink &sink, const Timing &timing, uint8_t bitsPerC
     constexpr DpRate kRates[] = {DpRate::Rbr, DpRate::Hbr, DpRate::Hbr2, DpRate::Hbr3};
     constexpr uint8_t kLanes[] = {1, 2, 4};
     DpLinkPlan plan{};
-    if (!planable(timing))
+    if (!planable(timing, bitsPerComponent))
         return plan;
     plan.requiredBps = timing.pixelClockHz * 3u * bitsPerComponent;
     for (DpRate rate : kRates)
@@ -63,7 +66,7 @@ DpLinkPlan planDpLink(const DpSink &sink, const Timing &timing, uint8_t bitsPerC
             }
         }
     // The widest link isn't enough: compress. DSC over 8b/10b requires FEC.
-    if (!sink.dsc || !sink.fec || bitsPerComponent > sink.dscMaxBpc || timing.pixelClockHz == 0 || timing.interlaced)
+    if (!sink.dsc || !sink.fec || bitsPerComponent > sink.dscMaxBpc || timing.interlaced)
         return plan;
     const uint8_t slices = dscSliceCount(sink, timing);
     uint64_t bppX16 = plan.availableBps * 16u / timing.pixelClockHz;
@@ -97,7 +100,7 @@ HdmiSink hdmiSink(const DisplayInfo &info)
 HdmiLinkPlan planHdmiLink(const HdmiSink &sink, const Timing &timing, uint8_t bitsPerComponent)
 {
     HdmiLinkPlan plan{};
-    if (!planable(timing))
+    if (!planable(timing, bitsPerComponent))
         return plan;
     plan.tmdsCharacterHz = timing.pixelClockHz * bitsPerComponent / 8u;
     plan.payloadBps = timing.pixelClockHz * 3u * bitsPerComponent;

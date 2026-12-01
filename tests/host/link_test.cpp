@@ -189,6 +189,23 @@ TEST(absurd_clocks_are_not_planned)
         }
     }
     t.pixelClockHz = uint64_t{1} << 40; // the largest clock that is still looked at: too fast for any link, but no overflow
-    CHECK(!planDpLink(kSink, t, 16).ok);
-    CHECK(!planHdmiLink(hdmi, t, 16).ok);
+    for (const unsigned bits : {1u, 8u, 16u, 255u}) {
+        const auto bpc = static_cast<uint8_t>(bits);
+        CHECK(!planDpLink(kSink, t, bpc).ok);
+        CHECK(!planHdmiLink(hdmi, t, bpc).ok);
+        CHECK_EQ(planDpLink(kSink, t, bpc).requiredBps, (uint64_t{1} << 40) * 3 * bits);
+        CHECK_EQ(planHdmiLink(hdmi, t, bpc).payloadBps, (uint64_t{1} << 40) * 3 * bits);
+    }
+    t.pixelClockHz++;
+    CHECK_EQ(planDpLink(kSink, t, 8).requiredBps, 0u);
+    CHECK_EQ(planHdmiLink(hdmi, t, 8).payloadBps, 0u);
+}
+
+TEST(a_depth_of_zero_bits_is_not_planned)
+{
+    const Timing t = rate1440(241500, 1481);
+    const HdmiSink hdmi{600, true, FrlRate::R12x4};
+    CHECK(planDpLink(kSink, t, 8).ok && planHdmiLink(hdmi, t, 8).ok);
+    CHECK(!planDpLink(kSink, t, 0).ok);
+    CHECK(!planHdmiLink(hdmi, t, 0).ok);
 }

@@ -14,7 +14,7 @@ constexpr uint32_t kOuiHdmiForum = 0xc45dd8;
 constexpr uint32_t kOuiAmd = 0x00001a;
 constexpr uint32_t kOuiDolby = 0x00d046;
 constexpr uint32_t kOuiHdr10Plus = 0x90848b;
-constexpr size_t kMaxYcbcr420Maps = 4; // the capability maps a block may carry
+constexpr size_t kMaxYcbcr420Maps = 4; // this parser's limit per extension block; further maps only set a warning
 
 // Short video descriptors in order, for the YCbCr 4:2:0 capability map, which indexes them.
 struct SvdList {
@@ -138,10 +138,10 @@ void parseHdmiForum(const uint8_t *p, size_t length, DisplayInfo *info)
         h.negativeMvrr = (p[7] & 0x08) != 0;
         h.cinemaVrr = (p[7] & 0x10) != 0;
     }
-    if (length >= 10) {
-        h.vrrMinHz = p[8] & 0x3f;
+    if (length >= 9)
+        h.vrrMinHz = p[8] & 0x3f; // a block that ends here declares no maximum
+    if (length >= 10)
         h.vrrMaxHz = static_cast<uint16_t>(((p[8] & 0xc0) << 2) | p[9]);
-    }
     if (length >= 11) {
         h.dsc12 = (p[10] & 0x80) != 0;
         h.dscNative420 = (p[10] & 0x40) != 0;
