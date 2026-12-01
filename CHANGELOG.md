@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: researc
 - HDMI FRL rate selection in the link planner, in integer arithmetic: it picks the FRL rate Linux used in all 60 captured HDMI rows (#21, 2026-12-01).
 - Published modes for CoreDisplay: fixed, VRR, HDR10 and VRR+HDR10 variants with stable IDs, the timing range, and the code that fills Apple's two timing structures; host-tested and fuzzed (#20, 2026-12-01).
 - HDR static metadata: builder and parser for the HDMI DRM infoframe and the DisplayPort SDP, byte-identical to the payload KWin sent in bridge 0005 (#22, 2026-12-01).
+- Video BIOS parser (connectors, transmitters, AUX/DDC lines, HPD pins, clocks) and the VFCT lookup, with synthetic tests and fuzzing (part of #23, 2026-12-01).
 - EDID, CTA-861 and DisplayID parser, mode-list builder and link planner for the framebuffer component: kext-safe C++, host tests with fuzzing under ASan/UBSan, and the `edid-modes` tool (`make show`) that prints our modes, HDR and VRR capabilities next to the Linux ground truth (#17, 2026-12-01).
 - Repository created from the Ryzentosh skeleton (2026-11-27).
 - Renamed to Ryzentosh-GPU, with Ryzentosh-iGPU merged in: one RyzentoshGPU.kext for the RX 7900 XTX and the Raphael iGPU (2026-11-27).
