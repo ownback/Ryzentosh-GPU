@@ -55,6 +55,10 @@ $(BUILD)/edid-modes: $(SRCS) tools/edidtool/edid_modes.cpp tools/edidtool/linux_
 
 # Our mode lists, HDR and VRR next to what Linux reported for the same monitor.
 show: $(BUILD)/edid-modes
+	@if [ -z "$(RYZENTOSH_BRIDGE_DIR)" ] || [ ! -d "$(RYZENTOSH_BRIDGE_DIR)" ]; then \
+	  echo "make show: the bridge 0005 captures are missing ($(or $(RYZENTOSH_BRIDGE_DIR),~/Projects/Ryzentosh/logs-local/bridge/0005-display-outputs))."; \
+	  echo "They aren't in the repository because they contain the monitor's serial number. Set RYZENTOSH_BRIDGE_DIR to their directory."; \
+	  echo "'make live' works without them."; exit 2; fi
 	@$(BUILD)/edid-modes --bridge "$(RYZENTOSH_BRIDGE_DIR)"
 
 # The EDID macOS has right now, read from the IORegistry.

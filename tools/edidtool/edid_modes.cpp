@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <unistd.h>
@@ -209,12 +210,14 @@ void printMatrix(const DisplayInfo &info, Transport transport, const std::vector
     }
 }
 
-bool printVerdict(const DisplayInfo &info, const std::vector<capture::LinuxMode> &linux, const ModeList &product)
+bool printVerdict(const DisplayInfo &info, const std::vector<capture::LinuxMode> &linux, const ModeList &product,
+                  std::string *summary)
 {
     const auto list = capture::buildWithLinuxRules(info);
     const capture::Comparison c = capture::compare(linux, *list);
     std::printf("\n  %s%s%s  %d of %zu Linux modes reproduced in every field (clock, porches, sync, polarity)%s\n", bold(),
                 c.exact() ? green() : red(), c.exact() ? "MATCH" : "MISMATCH", c.identical, linux.size(), reset());
+    *summary += (summary->empty() ? "" : ", ") + std::to_string(c.identical) + "/" + std::to_string(linux.size());
     for (const auto &m : c.onlyLinux)
         std::printf("    only in Linux: %s\n", m.c_str());
     for (const auto &m : c.onlyOurs)
@@ -255,6 +258,7 @@ int showBridge(const std::string &dir)
                               {"RX 7900 XTX, HDMI", "B-dgpu-hdmi", "B-dgpu-hdmi", Transport::Hdmi},
                               {"Raphael iGPU, motherboard HDMI", "C-igpu-hdmi", "B-dgpu-hdmi", Transport::Hdmi}};
     bool ok = true;
+    std::string summary;
     for (const Output &o : outputs) {
         auto info = std::make_unique<DisplayInfo>();
         auto product = std::make_unique<ModeList>();
@@ -272,13 +276,15 @@ int showBridge(const std::string &dir)
             std::printf("  Same EDID as the dGPU's HDMI output, so the same mode list (its own Linux list was lost).\n");
         }
         printMatrix(*info, o.transport, matrix);
-        ok = printVerdict(*info, linux, *product) && ok;
+        ok = printVerdict(*info, linux, *product, &summary) && ok;
         std::printf("\n  %sWhat the owner saw (matrix/RESULT.txt):%s\n", bold(), reset());
         for (const std::string &line : capture::readLines(dir + "/" + o.folder + "/matrix/RESULT.txt"))
             if (line.find("HDR") != std::string::npos && line.find("state (") == std::string::npos)
                 std::printf("    %s\n", line.c_str());
     }
-    std::printf("\n%sLink colours: green = our planner picks what Linux used. HDMI FRL rates aren't planned yet.%s\n", dim(), reset());
+    std::printf("\n%s%sSummary: %s (dGPU DP, dGPU HDMI, iGPU HDMI: %s Linux modes, with Linux's two extra rules)%s\n", bold(),
+                ok ? green() : red(), ok ? "MATCH" : "MISMATCH", summary.c_str(), reset());
+    std::printf("%sLink colours: green = our planner picks what Linux used. HDMI FRL rates aren't planned yet.%s\n", dim(), reset());
     return ok ? 0 : 1;
 }
 
@@ -346,6 +352,11 @@ int showLive()
     printCapabilities(*info, transport);
     printModes(*info, transport, *list, nullptr, nullptr);
     printMacModes();
+    std::printf("\n  %sThis view needs no capture. For the comparison with Linux: make show%s\n", dim(),
+                std::getenv("RYZENTOSH_BRIDGE_DIR") && *std::getenv("RYZENTOSH_BRIDGE_DIR")
+                    ? ""
+                    : " (the bridge 0005 captures were not found; set RYZENTOSH_BRIDGE_DIR)");
+    std::printf("%s", reset());
     return 0;
 }
 
