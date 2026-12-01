@@ -51,7 +51,7 @@ struct ModeAttributes {
 // What IODisplayTimingRangeV2 is filled from. Masks use Apple's kIORange* values.
 struct TimingLimits {
     uint64_t minPixelClockHz, maxPixelClockHz;
-    uint32_t minRefreshHz, maxRefreshHz;     // rounded outward
+    uint32_t minRefreshHz, maxRefreshHz;     // rounded outward; the minimum covers the longest frame of a variable mode
     uint32_t minLineRateHz, maxLineRateHz;
     uint32_t maxHTotal, maxVTotal;           // with the blanking extension
     uint32_t minHActive, maxHActive, minVActive, maxVActive;
@@ -86,6 +86,9 @@ ModeAttributes modeAttributes(const PublishedMode &mode);
 
 // A mode ID for a timing and variant, in 1..0x7fffffff.
 uint32_t publishedModeId(const Timing &timing, ModeVariant variant);
+
+// `wanted`, or the next free ID (wrapping to 1) when a listed mode already has it. `wanted` is in 1..0x7fffffff.
+uint32_t freePublishedModeId(const PublishedModes &published, uint32_t wanted);
 
 } // namespace rgpu
 

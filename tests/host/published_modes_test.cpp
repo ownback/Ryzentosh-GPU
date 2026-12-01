@@ -11,8 +11,10 @@
 #include "../../src/framebuffer/edid/EdidParser.h"
 #include "../../tools/edidtool/linux_capture.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <set>
 
@@ -78,6 +80,7 @@ void checkConsistent(const PublishedModes &p)
 {
     CHECK(!p.truncated);
     std::set<uint32_t> ids;
+    uint32_t slowestHz = ~0u;
     for (uint16_t i = 0; i < p.count; i++) {
         const PublishedMode &m = p.modes[i];
         CHECK(m.id != 0 && m.id <= 0x7fffffffu);
@@ -106,7 +109,13 @@ void checkConsistent(const PublishedModes &p)
         CHECK(m.timing.pixelClockHz >= p.limits.minPixelClockHz && m.timing.pixelClockHz <= p.limits.maxPixelClockHz);
         CHECK(vTotal(m.timing) + m.blankingExtension <= p.limits.maxVTotal);
         CHECK(p.limits.minRefreshHz * 1000 <= m.refreshMilliHz && m.refreshMilliHz <= p.limits.maxRefreshHz * 1000);
+        // The box reaches down to the slowest frame of a variable mode, and not further than the slowest of all modes.
+        const uint64_t frame = static_cast<uint64_t>(hTotal(m.timing)) * (vTotal(m.timing) + m.blankingExtension);
+        const uint32_t slowest = static_cast<uint32_t>(m.timing.pixelClockHz / frame);
+        slowestHz = std::min(slowestHz, std::min(slowest, m.refreshMilliHz / 1000));
     }
+    if (p.count > 0)
+        CHECK_EQ(p.limits.minRefreshHz, slowestHz);
     CHECK_EQ((p.limits.syncFlags & kIORangeSupportsVRR) != 0, p.vrr);
     CHECK_EQ((p.limits.dynamicRange & kIORangeDynamicRangeHDR10) != 0, p.hdr10);
 }
@@ -180,6 +189,13 @@ TEST(published_vrr_needs_every_condition)
     copy.interface = DigitalInterface::Undefined;
     CHECK(!publish(copy, displayPort())->vrr);
 
+    // With the display's own 48 Hz floor the limits box reaches 48, with a 60 Hz floor it ends at the slowest fixed mode.
+    p = publish(*info, displayPort());
+    CHECK_EQ(p->limits.minRefreshHz, 48u);
+    policy = displayPort();
+    policy.vrrFloorHz = 60;
+    CHECK_EQ(publish(*info, policy)->limits.minRefreshHz, 59u);
+
     // A floor raises the slowest rate; a floor at the top leaves nothing.
     policy = displayPort();
     policy.vrrFloorHz = 60;
@@ -202,6 +218,137 @@ TEST(published_vrr_needs_every_condition)
     CHECK(find(*p, 1440, 240, ModeVariant::Fixed) != nullptr);
     CHECK(find(*p, 1440, 240, ModeVariant::Vrr) == nullptr);
     CHECK(find(*p, 1440, 144, ModeVariant::Vrr) != nullptr);
+}
+
+// A mode that could vary by less than 10 Hz stays fixed. 800x600 at 60.3 Hz is such a mode for a 60 Hz floor.
+TEST(published_vrr_needs_room_to_vary)
+{
+    const auto info = parse(synthetic::referenceDisplayPort());
+    PublishPolicy policy = displayPort();
+    policy.vrrFloorHz = 60;
+    const auto p = publish(*info, policy);
+    checkConsistent(*p);
+    CHECK(find(*p, 600, 60, ModeVariant::Fixed) != nullptr);
+    CHECK(find(*p, 600, 60, ModeVariant::Vrr) == nullptr);
+    CHECK(find(*p, 1440, 240, ModeVariant::Vrr) != nullptr);
+
+    // Exactly 10 Hz of room is enough, one millihertz less isn't. The base mode is the fastest of its size.
+    ModeList list{};
+    list.modes[0].timing = synthetic::timing(148500, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true); // 60.000 Hz
+    list.modes[0].refreshMilliHz = 60000;
+    list.count = 1;
+    const auto build = [&](uint16_t minHz) {
+        auto copy = std::make_unique<DisplayInfo>(*info);
+        copy->displayId.dynamicRange.present = false;
+        copy->amd.present = true;
+        copy->amd.freeSync = true;
+        copy->amd.minRefreshHz = minHz;
+        copy->amd.maxRefreshHz = 240;
+        auto out = std::make_unique<PublishedModes>();
+        buildPublishedModes(*copy, list, displayPort(), out.get());
+        return out;
+    };
+    CHECK(build(50)->vrr);
+    CHECK(!build(51)->vrr);
+    list.modes[0].refreshMilliHz = 59999;
+    CHECK(!build(50)->vrr);
+}
+
+// Interlaced and YCbCr-4:2:0-only modes are never offered.
+TEST(published_skips_interlaced_and_420_only)
+{
+    const auto info = parse(synthetic::referenceDisplayPort());
+    ModeList list{};
+    const Timing good = synthetic::timing(148500, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true);
+    list.modes[0] = {good, 60000, 0, 0, 0};
+    list.modes[1] = {good, 60000, 0, 0, 0};
+    list.modes[1].timing.interlaced = true;
+    list.modes[2] = {good, 60000, 0, kTimingYcbcr420Only, 0};
+    list.modes[2].timing.pixelClockHz += 1000000; // a different timing
+    list.count = 3;
+    const auto out = std::make_unique<PublishedModes>();
+    buildPublishedModes(*info, list, displayPort(), out.get());
+    CHECK_EQ(count(*out, ModeVariant::Fixed), 1);
+}
+
+// HDR10 needs 10 bpc on the display as well, and VRR only exists on DisplayPort.
+TEST(published_conditions_are_all_checked)
+{
+    const auto info = parse(synthetic::referenceDisplayPort());
+    DisplayInfo copy = *info;
+    CHECK(publish(copy, displayPort())->hdr10);
+    copy.bitsPerColor = 8;
+    CHECK(!publish(copy, displayPort())->hdr10);
+
+    copy = *info;
+    const auto hdmiOut = publish(copy, [&] {
+        PublishPolicy p = hdmi(*info);
+        p.msaTimingParIgnored = true; // meaningless on HDMI, but must not open a path to VRR
+        return p;
+    }());
+    CHECK(!hdmiOut->vrr); // interface is DisplayPort in this EDID, so only the transport says no
+    CHECK_EQ(hdmiOut->limits.syncFlags & kIORangeSupportsVRR, 0);
+}
+
+TEST(published_ids_probe_and_wrap)
+{
+    auto p = std::make_unique<PublishedModes>();
+    CHECK_EQ(freePublishedModeId(*p, 5), 5u); // nothing listed yet
+    p->count = 3;
+    p->modes[0].id = 5;
+    p->modes[1].id = 6;
+    p->modes[2].id = 0x7fffffff;
+    CHECK_EQ(freePublishedModeId(*p, 5), 7u);          // the next free one after a run
+    CHECK_EQ(freePublishedModeId(*p, 4), 4u);
+    CHECK_EQ(freePublishedModeId(*p, 0x7fffffff), 1u); // wraps to 1, not 0
+    p->modes[0].id = 1;
+    CHECK_EQ(freePublishedModeId(*p, 0x7fffffff), 2u);
+}
+
+// Every field of the limits reaches its own member. Distinct numbers show swaps.
+TEST(apple_range_fields_map_one_to_one)
+{
+    TimingLimits l{};
+    l.minPixelClockHz = 1001; l.maxPixelClockHz = 1002;
+    l.minRefreshHz = 1003; l.maxRefreshHz = 1004;
+    l.minLineRateHz = 1005; l.maxLineRateHz = 1006;
+    l.maxHTotal = 1007; l.maxVTotal = 1008;
+    l.minHActive = 1009; l.maxHActive = 1010; l.minVActive = 1011; l.maxVActive = 1012;
+    l.minHBlanking = 1013; l.maxHBlanking = 1014; l.minVBlanking = 1015; l.maxVBlanking = 1016;
+    l.minHSyncOffset = 1017; l.maxHSyncOffset = 1018; l.minHSyncWidth = 1019; l.maxHSyncWidth = 1020;
+    l.minVSyncOffset = 1021; l.maxVSyncOffset = 1022; l.minVSyncWidth = 1023; l.maxVSyncWidth = 1024;
+    l.syncFlags = 21; l.pixelEncoding = 22; l.bitsPerComponent = 23; l.colorimetry = 24; l.dynamicRange = 25;
+    IODisplayTimingRangeV2 r;
+    memset(&r, 0xff, sizeof(r)); // must be cleared first
+    fillTimingRange(l, &r);
+    CHECK_EQ(r.version, kIOTimingRangeV2);
+    CHECK_EQ(r.minPixelClock, 1001u); CHECK_EQ(r.maxPixelClock, 1002u);
+    CHECK_EQ(r.minFrameRate, 1003u); CHECK_EQ(r.maxFrameRate, 1004u);
+    CHECK_EQ(r.minLineRate, 1005u); CHECK_EQ(r.maxLineRate, 1006u);
+    CHECK_EQ(r.maxHorizontalTotal, 1007u); CHECK_EQ(r.maxVerticalTotal, 1008u);
+    CHECK_EQ(r.minHorizontalActiveClocks, 1009u); CHECK_EQ(r.maxHorizontalActiveClocks, 1010u);
+    CHECK_EQ(r.minVerticalActiveClocks, 1011u); CHECK_EQ(r.maxVerticalActiveClocks, 1012u);
+    CHECK_EQ(r.minHorizontalBlankingClocks, 1013u); CHECK_EQ(r.maxHorizontalBlankingClocks, 1014u);
+    CHECK_EQ(r.minVerticalBlankingClocks, 1015u); CHECK_EQ(r.maxVerticalBlankingClocks, 1016u);
+    CHECK_EQ(r.minHorizontalSyncOffsetClocks, 1017u); CHECK_EQ(r.maxHorizontalSyncOffsetClocks, 1018u);
+    CHECK_EQ(r.minHorizontalPulseWidthClocks, 1019u); CHECK_EQ(r.maxHorizontalPulseWidthClocks, 1020u);
+    CHECK_EQ(r.minVerticalSyncOffsetClocks, 1021u); CHECK_EQ(r.maxVerticalSyncOffsetClocks, 1022u);
+    CHECK_EQ(r.minVerticalPulseWidthClocks, 1023u); CHECK_EQ(r.maxVerticalPulseWidthClocks, 1024u);
+    CHECK_EQ(r.supportedSyncFlags, 21u); CHECK_EQ(r.supportedPixelEncoding, 22u);
+    CHECK_EQ(r.supportedBitsPerColorComponent, 23u); CHECK_EQ(r.supportedColorimetryModes, 24u);
+    CHECK_EQ(r.supportedDynamicRangeModes, 25u);
+    CHECK_EQ(r.maxNumLinks, 1u);
+    CHECK_EQ(r.maxLink0PixelClock, 0u); // not a limit of ours
+    CHECK_EQ(r.minLink0PixelClock, 0u);
+
+    IODetailedTimingInformationV2 d;
+    memset(&d, 0xff, sizeof(d));
+    PublishedMode m{};
+    m.timing = synthetic::timing(148500, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true);
+    fillDetailedTiming(m, &d);
+    CHECK_EQ(d.signalLevels, 0u); // a field the code never sets
+    CHECK_EQ(d.horizontalBorderLeft, 0u);
+    CHECK_EQ(d.verticalBorderBottom, 0u);
 }
 
 TEST(published_hdr_needs_display_and_link)
@@ -340,6 +487,10 @@ TEST(published_empty_list)
     CHECK_EQ(p->count, 0);
     CHECK(!p->vrr && !p->hdr10);
     CHECK_EQ(p->limits.maxPixelClockHz, 0u);
+    CHECK_EQ(p->limits.minPixelClockHz, 0u); // not left at the start value of the minimum search
+    CHECK_EQ(p->limits.minRefreshHz, 0u);
+    CHECK_EQ(p->limits.minHActive, 0u);
+    CHECK_EQ(p->limits.minVSyncWidth, 0u);
 }
 
 TEST(ground_truth_published_modes)

@@ -16,6 +16,10 @@ constexpr uint16_t kRangeSdr = 0x0001, kRangeHdr10 = 0x0002;
 
 constexpr uint8_t kSdrBits = 8, kHdrBits = 10;
 
+// A variable mode has to vary by a visible amount. A mode whose own rate is within 10 Hz of the floor stays fixed. This
+// is our choice: CoreDisplay's threshold, if it has one, isn't known.
+constexpr uint32_t kMinVrrSpanMilliHz = 10000;
+
 // Refresh rates in Hz that a whole-number interface rounds to: the display's own list is in mHz.
 uint32_t floorHz(uint32_t milliHz) { return milliHz / 1000; }
 uint32_t ceilHz(uint32_t milliHz) { return (milliHz + 999) / 1000; }
@@ -51,19 +55,7 @@ void put(PublishedModes *out, const Timing &timing, uint32_t refreshMilliHz, Mod
         return;
     }
     PublishedMode &p = out->modes[out->count];
-    uint32_t id = publishedModeId(timing, variant);
-    // IDs of different modes must differ. The candidate order is fixed, so probing is deterministic.
-    bool taken = true;
-    while (taken) {
-        taken = false;
-        for (uint16_t i = 0; i < out->count; i++)
-            if (out->modes[i].id == id) {
-                taken = true;
-                id = id == 0x7fffffff ? 1 : id + 1;
-                break;
-            }
-    }
-    p.id = id;
+    p.id = freePublishedModeId(*out, publishedModeId(timing, variant));
     p.timing = timing;
     p.refreshMilliHz = refreshMilliHz;
     p.blankingExtension = extension;
@@ -91,7 +83,10 @@ void limitsAdd(TimingLimits *l, const PublishedMode &p)
     const Timing &t = p.timing;
     l->minPixelClockHz = t.pixelClockHz < l->minPixelClockHz ? t.pixelClockHz : l->minPixelClockHz;
     l->maxPixelClockHz = t.pixelClockHz > l->maxPixelClockHz ? t.pixelClockHz : l->maxPixelClockHz;
-    l->minRefreshHz = smaller(l->minRefreshHz, floorHz(p.refreshMilliHz));
+    // The slowest frame of a variable mode is the one with the whole extension. The box covers it.
+    const uint64_t lines = static_cast<uint64_t>(vTotal(t)) + p.blankingExtension;
+    const uint64_t slowest = t.pixelClockHz / (static_cast<uint64_t>(hTotal(t)) * lines); // rounded down
+    l->minRefreshHz = smaller(l->minRefreshHz, smaller(floorHz(p.refreshMilliHz), static_cast<uint32_t>(slowest)));
     l->maxRefreshHz = larger(l->maxRefreshHz, ceilHz(p.refreshMilliHz));
     const uint32_t line = lineRateHz(t);
     l->minLineRateHz = smaller(l->minLineRateHz, line);
@@ -172,6 +167,22 @@ uint32_t publishedModeId(const Timing &t, ModeVariant variant)
     return hash == 0 ? 1 : hash;
 }
 
+uint32_t freePublishedModeId(const PublishedModes &published, uint32_t wanted)
+{
+    // IDs of different modes must differ. The candidate order is fixed, so probing is deterministic.
+    uint32_t id = wanted;
+    for (bool taken = true; taken;) {
+        taken = false;
+        for (uint16_t i = 0; i < published.count; i++)
+            if (published.modes[i].id == id) {
+                taken = true;
+                id = id == 0x7fffffff ? 1 : id + 1;
+                break;
+            }
+    }
+    return id;
+}
+
 void buildPublishedModes(const DisplayInfo &info, const ModeList &list, const PublishPolicy &policy,
                          PublishedModes *out)
 {
@@ -207,7 +218,8 @@ void buildPublishedModes(const DisplayInfo &info, const ModeList &list, const Pu
         if (hdr)
             put(out, m.timing, m.refreshMilliHz, ModeVariant::Hdr10, kHdrBits, 0, hdrLink);
 
-        if (!vrrDisplay || !isVariableBase(*out, f, fixedCount, vrr.maxHz))
+        if (!vrrDisplay || !isVariableBase(*out, f, fixedCount, vrr.maxHz)
+            || m.refreshMilliHz < static_cast<uint32_t>(vrr.minHz) * 1000u + kMinVrrSpanMilliHz)
             continue;
         const uint32_t extension = verticalBlankingExtension(m.timing, vrr.minHz);
         if (extension == 0)
