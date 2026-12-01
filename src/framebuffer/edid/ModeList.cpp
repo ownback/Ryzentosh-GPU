@@ -137,8 +137,9 @@ VrrRange declaredVrrRange(const DisplayInfo &info, Transport transport)
     };
     if (transport == Transport::Hdmi) {
         const HdmiForum &f = info.hdmiForum;
+        const bool valid = f.vrrMinHz <= kHdmiVrrMaximumMin && (f.vrrMaxHz == 0 || f.vrrMaxHz >= kHdmiVrrMinimumMax);
         const VrrRange hdmi = range(f.vrrMinHz, f.vrrMaxHz == 0 ? kVrrNoMaximum : f.vrrMaxHz, VrrSource::HdmiForum);
-        if (f.present && hdmi.supported)
+        if (f.present && valid && hdmi.supported)
             return hdmi;
         return info.amd.present && info.amd.freeSync
                    ? range(info.amd.minRefreshHz, info.amd.maxRefreshHz, VrrSource::AmdVendor)

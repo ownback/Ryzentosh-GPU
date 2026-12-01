@@ -279,6 +279,39 @@ TEST(hdmi_vrr_without_a_maximum)
     CHECK(!declaredVrrRange(*parseExtension(synthetic::cta(0, {synthetic::dataBlock(3, none)}, {}), 3), Transport::Hdmi).supported);
 }
 
+TEST(hdmi_vrr_declaration_limits)
+{
+    const auto range = [](uint8_t minHz, uint16_t maxHz) {
+        const auto info = [&] {
+            synthetic::Bytes vsdb = {0xd8, 0x5d, 0xc4, 0x01, 120, 0x80, 0x60, 0x00,
+                                     static_cast<uint8_t>(minHz | (maxHz >> 2 & 0xc0)), static_cast<uint8_t>(maxHz)};
+            return parseExtension(synthetic::cta(0, {synthetic::dataBlock(3, vsdb)}, {}), 3);
+        }();
+        return declaredVrrRange(*info, Transport::Hdmi);
+    };
+    CHECK(range(1, 100).supported && range(48, 100).supported && range(48, 0).supported);
+    CHECK_EQ(range(48, 100).maxHz, 100);
+    CHECK(!range(49, 144).supported);
+    CHECK(!range(48, 99).supported && !range(48, 1).supported);
+}
+
+TEST(every_ycbcr420_map_counts)
+{
+    const synthetic::Bytes video = {97, 95, 93, 94};
+    const auto info = parseExtension(synthetic::cta(0, {synthetic::extendedBlock(15, {0x01}), synthetic::dataBlock(2, video),
+                                                       synthetic::extendedBlock(15, {0x04})}, {}), 3);
+    unsigned marked = 0;
+    bool first = false, third = false;
+    for (uint16_t i = 0; i < info->timingCount; i++) {
+        const bool also = (info->timings[i].flags & kTimingYcbcr420Also) != 0;
+        marked += also ? 1 : 0;
+        first = first || (also && info->timings[i].vic == 97);
+        third = third || (also && info->timings[i].vic == 93);
+    }
+    CHECK(first && third);
+    CHECK_EQ(marked, 2u); // two maps, one video block: the second map is bit 2 of the block's entries
+}
+
 TEST(ycbcr420_map_may_precede_its_video_block)
 {
     const auto info = parseExtension(synthetic::cta(0, {synthetic::extendedBlock(15, {0x01}), synthetic::dataBlock(2, {97, 95})}, {}), 3);

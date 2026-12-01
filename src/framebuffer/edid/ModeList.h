@@ -49,6 +49,8 @@ enum class VrrSource : uint8_t { None, HdmiForum, DisplayIdDynamicRange, AmdVend
 
 // HDMI: the display names no maximum, so the mode's own rate is the limit.
 constexpr uint16_t kVrrNoMaximum = 0xffff;
+// Limits of an HDMI 2.1 VRR declaration: the minimum is 1 to 48 Hz, and the maximum 0 (none) or at least 100 Hz.
+constexpr uint16_t kHdmiVrrMaximumMin = 48, kHdmiVrrMinimumMax = 100;
 
 struct VrrRange {
     bool supported;

@@ -14,6 +14,7 @@ constexpr uint32_t kOuiHdmiForum = 0xc45dd8;
 constexpr uint32_t kOuiAmd = 0x00001a;
 constexpr uint32_t kOuiDolby = 0x00d046;
 constexpr uint32_t kOuiHdr10Plus = 0x90848b;
+constexpr size_t kMaxYcbcr420Maps = 4; // the capability maps a block may carry
 
 // Short video descriptors in order, for the YCbCr 4:2:0 capability map, which indexes them.
 struct SvdList {
@@ -240,8 +241,12 @@ void parseYcbcr420Map(const uint8_t *p, size_t length, const SvdList &svds, Disp
 void parseCtaDataBlocks(const uint8_t *blocks, size_t length, DisplayInfo *info)
 {
     SvdList svds{};
-    const uint8_t *map420 = nullptr;
-    size_t map420Length = 0;
+    // Capability maps refer to short video descriptors that may come later, so they wait for the end.
+    struct Map {
+        const uint8_t *data;
+        size_t length;
+    } maps[kMaxYcbcr420Maps];
+    size_t mapCount = 0;
     for (size_t i = 0; i < length;) {
         const uint8_t tag = blocks[i] >> 5;
         const size_t n = blocks[i] & 0x1f;
@@ -295,7 +300,12 @@ void parseCtaDataBlocks(const uint8_t *blocks, size_t length, DisplayInfo *info)
             for (size_t k = 1; k < n; k++)
                 addVic(info, p[k], kSourceCtaVic, kTimingYcbcr420Only);
             break;
-        case 15: map420 = p, map420Length = n; break; // it refers to short video descriptors that may come later
+        case 15:
+            if (mapCount < kMaxYcbcr420Maps)
+                maps[mapCount++] = {p, n};
+            else
+                info->warnings |= kWarnUnsupportedBlock;
+            break;
         case 121: parseHdmiForum(p, n, info); break;
         case 120: break; // HF-EEODB, handled when counting blocks
         case 2: case 7: case 13: case 17: case 18: case 19: case 20: case 32:
@@ -303,8 +313,8 @@ void parseCtaDataBlocks(const uint8_t *blocks, size_t length, DisplayInfo *info)
         default: info->warnings |= kWarnUnsupportedBlock; break;
         }
     }
-    if (map420 != nullptr)
-        parseYcbcr420Map(map420, map420Length, svds, info);
+    for (size_t i = 0; i < mapCount; i++)
+        parseYcbcr420Map(maps[i].data, maps[i].length, svds, info);
 }
 
 void parseCtaExtension(const uint8_t *block, DisplayInfo *info)
