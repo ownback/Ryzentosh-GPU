@@ -1,56 +1,34 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-11-27 by the Project Lead (claude-opus-5-5 / high).
+Updated: 2026-12-01 by the Project Lead (claude-opus-5-5 / xhigh). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
-## Phase
-Research, M1.0. RB-0004a (issue #1) is merged (PR #6, squash c63e4ee). The repo is now ownback/Ryzentosh-GPU: one driver, RyzentoshGPU.kext, for the RX 7900 XTX and the Raphael iGPU (rename/scope PR for issue #10).
+## Now
+Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet. The owner is AFK until 17:00 on 2026-12-01.
 
-## Done: RB-0004a, all seven questions
-Findings are in `docs/LLMs/re/RB-0004a-metal-loading-chain.md`. The kernel half used KDK 25G241 (`/Library/Developer/KDKs/KDK_26.7.1_25G241.kdk`), whose kernel and kexts match the running build by LC_UUID.
+| Item | Where | State |
+|---|---|---|
+| EDID/CTA/DisplayID parser, mode list, link planner, host tests (#17) | PR #18, branch `feat/17-edid-mode-list`, head c677d25; owner checkout `~/Projects/worktrees/Ryzentosh-GPU/feat-17-edid-mode-list` | CI green; Fable review running |
+| RB-0006 display ground truth (#15) | `docs/LLMs/re/RB-0006-display-ground-truth.md` | done; Orchestrator has it and the ADR-0005 text |
+| RB-0007 25G241 display path facts (#16) | `docs/LLMs/re/RB-0007-display-path-25G241.md` | done |
+| ADR-0001 display driver (#16) | `docs/LLMs/decisions/ADR-0001-display-driver.md` | proposed; Fable review pending; owner decision points sent |
+| Bridge task 0006 (HDMI HDR@240 4:2:2, measured bpc, GravityMark repeats) | control plane `tools/bridge/inbox/0006` | drafted by this Lead; the owner decides when |
+| RB-0004c/RB-0004d (queued by the Orchestrator) | issues #3, #4 | next |
 
-| Q | State |
-|---|---|
-| 1 Discovery | Verified: Metal matching, the trusted-bundle resolver, every consumer of it, the live registry, and the kernel class chain (`IOGPU` and `IOGraphicsAccelerator2` both derive from `IOAccelerator`). |
-| 2 Gates | Verified, including AMFI's library-validation rule order, the failure outcomes, amfid's `DisableLibraryValidation` (needs csr 0x10), the `amfi` boot-arg bits, and the WebKit GPU sandbox. |
-| 3 Inventory | Verified live. `CS_REQUIRE_LV` comes from the CodeDirectory `library-validation` flag of exactly six processes. |
-| 4 Seams | Answered. No AMFI-intact seam for third-party code. The x86 paravirt guest kext is IOAcceleratorFamily2-based (PCI 0xEEEE106B). |
-| 5 AMFIPass / VermilionTrust | Hook slots verified against the KDK (+0x120, +0x200). AMFIPass is described at behaviour level only (its binary is on the ESP). |
-| 6 No-Metal | Static path verified; the 2026-11-20 software-compositor session observed. T-0002 covers the rest. |
-| 7 Poster crash | Verified: `newIndirectArgumentEncoderWithLayout:` is the only abort stub in Metal's IOAccel base classes. T-0001. |
+## Facts that change the plan
+- [V] IOGraphicsFamily and IOAcceleratorFamily2 are in the **system** KC; OpenCore injects against the **boot** KC only. So "RyzentoshGPU.kext in EFI/OC/Kexts" cannot be an IOFramebuffer/IOAccelerator subclass by normal linking. Options (a) EFI-only with a runtime class, (b) auxiliary KC, (c) split: **owner decision**, see ADR-0001 decision 1. EFI-END-STATE is provisional until then.
+- [V] IONDRV can be kept off a device with the provider property `AAPL,iokit-ignore-ndrv`. Apple's AMD wrangler wins the IOFramebuffer category by score.
+- [V] macOS shows VRR when a mode has `verticalBlankingExtension > 0` and the timing range has `kIORangeSupportsVRR` (DisplayPort EDID, continuous frequency); shows HDR when a different-ID HDR10 twin of the mode exists; HDMI VRR/FRL are off in CoreDisplay by default.
+- HDMI HDR at 1440p@240 is black on the owner's setup (RB-0006); not offered by default in the ADR.
 
-Recommendation: A survives for research/alpha only (three relaxation mechanisms). B and C survive pending RB-0004c and RB-0004b. D is dead for parity. E has no DriverKit family. One boot experiment, X1 (known-good minus VermilionTrust and AMFIPass), confirms the AMFI-intact baseline and doubles as the RB-0004d FairPlay baseline. No additional Linux captures are needed.
+## Next step (exact)
+1. Apply the Fable reviews of ADR-0001/RB-0007 and PR #18; send the results to the Orchestrator.
+2. RB-0004c (issue #3, scoped to the Raphael iGPU by the gate in RB-0004bc): which ASIC assumptions in Apple's AMD user-space drivers block gfx1036.
+3. RB-0004d (issue #4): what AMFI relaxation breaks in FairPlay, research only.
+4. File M1 issues (ADR-0001 decision 9 rungs, FRL rate selection, VBIOS parser, IP discovery probe); wait for the owner on ADR-0001 before any kext.
 
-Also done:
-- TESTPLAN T-0001 to T-0003 (T-0001 now names the exact override).
-- The Metal plugin contract in INTERFACES.md.
-- RE helpers in `tools/re/`, now including `kext_superclass.py` and `dsc_fix_copy.py`.
+## Rules for resuming
+- No kext build, load, ESP write or reboot without the Orchestrator. EDID bytes and serials never enter the repo. The captures in `logs-local/bridge/0005` are read-only and private.
+- Clean-room: amdgpu driver logic is study-only; RedNavi (BSD-3-Clause) may be copied with attribution; Vermilion findings are study-only facts.
 
-## In flight
-- Issue #10, PR #11 (`docs/10-rename-scope`): the rename/scope docs.
-- Issue #12, PR #13 (`research/12-bc-gate`, stacked on #11): the B/C gate check, in `docs/LLMs/re/RB-0004bc-gate.md`.
-  - B for Navi 31: dead (no gfx11 path; 64% of GFX10 opcodes are renumbered or removed on GFX11, so it needs a recompiler).
-  - B for the Raphael iGPU: proceed to the full RB-0004c.
-  - C: technically possible with AMFI intact (our kext publishes an `IOAccelerator` service naming Apple's guest bundle, with no fake PCI ID). But it is rejected on cost (a full Metal implementation plus an AIR compiler as the "host") and on parity (apps likely see "Paravirtual device").
-  - Consequence: no AMFI-intact dGPU Metal path survives parity and a sane cost on 25G241. The owner chooses among the options in the findings file (ADR-0004, ADR-0005).
-  - The Fable review requested changes; all of them are applied. The report to the Orchestrator is the next step.
-
-## Next step (exact; the Orchestrator approved the M1.0 plan, run sequentially)
-1. **Combined B/C gate check (#12, PR #13):** done and reviewed. Wait for the Orchestrator and owner decision on the options.
-   - RB-0004c gate (#3): the ISA targets of the shader compilers in Apple's AMD bundles, including whether Apple's bundles could serve the RDNA2 Raphael iGPU (gfx1036).
-   - RB-0004b gate (#2): whether AppleParavirtGPU refuses bare metal (VMM checks), and the size of the guest protocol.
-2. Only after the Orchestrator confirms: the display-driver ADR.
-3. The X1 boot (RB-0004a): send the Orchestrator the exact EFI candidate spec when needed. It is batched with other EFI work, and the owner does an F8 boot.
-4. Later (M4 / RB-0003g, #5): Continuity Camera fails because VideoToolbox reports no H.264 hardware decode (from WIRELESS RB-W1).
-
-## REA
-- No target is open (checked 2026-11-27 before the reboot).
-- The session's 34 evidence records are exported to `.private/rb-0004a/rea/rb-0004a-kernel-evidence.json`, which git ignores. It is for local reference only and must never be committed, because it contains decompiled output.
-- Raw observations are in `.private/rb-0004a/obs/`; the kernel tool outputs are in `obs/kernel/`.
-- Thinned KDK binaries and the shared-cache extraction are disposable; re-create them as in step 1.
-
-## Blockers
-None.
-
-## Corrections for the control plane (reported to the Root Orchestrator)
-- The MercuryPosterExtension crashes are iOS Simulator processes (`MTLSimDriver`), not a dGPU problem.
-- On the first 2026-11-27 boot, one shared-cache page (in `AppleSystemInfo`) was patched in memory, so `dsc_extractor` refused the live cache. After the reboot, no page mismatched.
+## Earlier results (merged)
+RB-0004a (PR #6), RB-0004b/c gate (PR #13), rename (PR #11), one-repo-one-kext docs (PR #14). RE helpers are in `tools/re/`.
