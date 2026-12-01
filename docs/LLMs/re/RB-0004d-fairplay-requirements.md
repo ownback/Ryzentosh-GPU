@@ -37,7 +37,7 @@ Playback checklist, ~15 minutes, on the booted known-good system. Record for eac
 1. Apple Music: a FairPlay song from the subscription catalogue (audio).
 2. TV app: an owned or subscribed movie, SD (Settings → Quality), then HD, then 4K if offered.
 3. Safari: Apple TV+ in the browser, 30 s.
-4. Safari: Netflix, the quality the site picks (Cmd-Opt-D shows the resolution).
+4. Safari: Netflix, the quality the site picks (Control-Option-Shift-D shows the resolution).
 5. A non-DRM 4K H.264/HEVC file in QuickTime as a control (GPU decode path on its own).
 6. FaceTime/Screen share is out of scope.
 After the run: `log show --last 30m --predicate '(subsystem BEGINSWITH "com.apple.coremedia") OR (process == "VTDecoderXPCService")' --style compact`, redacted; keep the error strings and codes only. No credentials, account names or URLs are collected.
