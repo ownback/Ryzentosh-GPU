@@ -150,6 +150,16 @@ TEST(hdr_values_saturate_and_default)
     HdrMetadata m = hdrMetadataForDisplay(info, Eotf::Pq);
     CHECK_EQ(m.maxMasteringNits, 0); // nothing stated: unknown
     CHECK_EQ(m.maxFrameAverageNits, 0);
+    CHECK(m.eotf == Eotf::Pq);
+    CHECK(hdrMetadataForDisplay(info, Eotf::Hlg).eotf == Eotf::Hlg); // the caller's choice, not always PQ
+    info.hdr.maxLuminanceMilliNits = 600000; // without the block its fields mean nothing
+    info.hdr.maxFrameAverageMilliNits = 300000;
+    info.hdr.minLuminanceMicroNits = 500;
+    m = hdrMetadataForDisplay(info, Eotf::Pq);
+    CHECK_EQ(m.maxMasteringNits, 0);
+    CHECK_EQ(m.maxContentLightNits, 0);
+    CHECK_EQ(m.maxFrameAverageNits, 0);
+    CHECK_EQ(m.minMasteringTenThousandthNits, 0);
     info.hdr.present = true;
     info.hdr.maxLuminanceMilliNits = 0xffffffff;
     info.hdr.minLuminanceMicroNits = 500; // 0.0005 nits
