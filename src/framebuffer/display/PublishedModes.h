@@ -6,8 +6,8 @@
 //   - a mode with a blanking extension becomes a variable mode, and its HDR10 version is a second mode ID
 //   - HDR10 needs a twin with the same timing, a different ID and dynamicRange = HDR10
 //   - the timing range declares VRR and the dynamic ranges
-// The rules about what may be offered at all come from the link planner and from RB-0006: nothing is listed that
-// this driver cannot show. A mode that only FRL could carry is not listed yet (no FRL rate selection).
+// The rules about what may be offered at all come from the link planner and from RB-0006. What the planner says fits is
+// not a proven picture: FRL is listed up to the highest rate that has shown one (see hdmiHdrMaxFrl for HDR10).
 
 #ifndef RYZENTOSH_GPU_PUBLISHED_MODES_H
 #define RYZENTOSH_GPU_PUBLISHED_MODES_H
@@ -24,6 +24,8 @@ struct PublishPolicy {
     bool msaTimingParIgnored;  // DisplayPort: DPCD 0x007 bit 6. The sink ignores MSA timing, so blanking may vary
     uint16_t vrrFloorHz;       // 0 = the display's own minimum
     uint16_t hdmiHdrMaxHz;     // HDMI HDR10 twins above this rate are not offered (RB-0006 section 5)
+    FrlRate hdmiHdrMaxFrl;     // HDMI HDR10 twins that need a faster FRL rate are not offered; None = only TMDS ones.
+                               // RB-0006: the fastest with an HDR picture the owner saw is 6G x3; 10G x4 was black
     DpSink dp;                 // DisplayPort
     HdmiSink hdmi;             // HDMI
 };
@@ -84,10 +86,15 @@ void buildPublishedModes(const DisplayInfo &info, const ModeList &list, const Pu
 
 ModeAttributes modeAttributes(const PublishedMode &mode);
 
-// A mode ID for a timing and variant, in 1..0x7fffffff.
+// 0 means the current mode, bit 30 marks an alias (IOGraphics then reports success without calling the driver's
+// setDisplayMode), and Apple reserves 0x80000000 and up.
+constexpr uint32_t kMaxPublishedModeId = 0x3fffffff;
+
+// A mode ID for a timing and variant, in 1..kMaxPublishedModeId.
 uint32_t publishedModeId(const Timing &timing, ModeVariant variant);
 
-// `wanted`, or the next free ID (wrapping to 1) when a listed mode already has it. `wanted` is in 1..0x7fffffff.
+// `wanted`, or the next free ID (wrapping to 1) when a listed mode already has it. `wanted` is in
+// 1..kMaxPublishedModeId.
 uint32_t freePublishedModeId(const PublishedModes &published, uint32_t wanted);
 
 } // namespace rgpu

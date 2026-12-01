@@ -53,20 +53,34 @@ enum class HdmiMode : uint8_t { Tmds, TmdsScrambled, Frl };
 struct HdmiSink {
     uint16_t maxTmdsMHz;
     bool scdc;
-    FrlRate maxFrl; // None: the sink has no FRL
+    FrlRate maxFrl; // None: the sink has no FRL. The caller lowers it to what the source and the cable carry
 };
 
 struct HdmiLinkPlan {
     bool ok; // false: don't offer the mode. `mode` still says which kind of link it would need
     HdmiMode mode;
+    FrlRate frl;                // the slowest rate that fits; meaningful for HdmiMode::Frl when ok
+    uint16_t frlBorrowed;       // tri-bytes moved from the blanking to the active period
     uint64_t tmdsCharacterHz; // the TMDS character rate the mode would need
     uint64_t payloadBps;      // uncompressed video payload, blanking included
 };
 
 HdmiSink hdmiSink(const DisplayInfo &info);
 
-// RGB or YCbCr 4:4:4 at bitsPerComponent. Modes marked kTimingYcbcr420Only can't be planned here: 4:2:0 isn't supported.
-// FRL is never ok yet, because choosing a rate needs the FRL capacity rules (issue #21).
+// Whether RGB or YCbCr 4:4:4 at bitsPerComponent (8, 10, 12 or 16) fits uncompressed into an FRL rate: the HDMI 2.1
+// data flow metering rules with the specification's clock tolerances. audioPacketsPerSecond is the sample packet rate.
+struct FrlFit {
+    bool ok;
+    uint16_t borrowed; // tri-bytes
+};
+FrlFit frlFits(FrlRate rate, const Timing &timing, uint8_t bitsPerComponent, uint32_t audioPacketsPerSecond);
+
+// Enough for 8 channels at 192 kHz. A fixed, generous number: a mode with little blanking that Linux would accept with
+// its real audio load can be refused here.
+constexpr uint32_t kFrlAudioPacketsPerSecond = 192000;
+
+// RGB or YCbCr 4:4:4 at bitsPerComponent. TMDS whenever it fits, otherwise the slowest FRL rate that does. Modes marked
+// kTimingYcbcr420Only can't be planned here: 4:2:0 isn't supported.
 HdmiLinkPlan planHdmiLink(const HdmiSink &sink, const Timing &timing, uint8_t bitsPerComponent);
 
 } // namespace rgpu

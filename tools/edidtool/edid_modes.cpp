@@ -63,20 +63,21 @@ std::string dpText(int rate, int lanes, bool dsc)
     return std::string(rateName(rate)) + " x" + std::to_string(lanes) + (dsc ? " + DSC" : "");
 }
 
-std::string linkText(const DisplayInfo &info, Transport transport, const Timing &t, uint8_t bpc, bool *isFrl = nullptr)
+std::string linkText(const DisplayInfo &info, Transport transport, const Timing &t, uint8_t bpc)
 {
-    if (isFrl)
-        *isFrl = false;
     if (transport == Transport::DisplayPort) {
         const DpLinkPlan p = planDpLink(kReferenceDpSink, t, bpc);
         return p.ok ? dpText(static_cast<int>(p.rate), p.lanes, p.dsc) : "no link";
     }
     const HdmiLinkPlan p = planHdmiLink(hdmiSink(info), t, bpc);
-    if (p.mode != HdmiMode::Frl)
-        return !p.ok ? "no link" : p.mode == HdmiMode::Tmds ? "TMDS" : "TMDS scrambled";
-    if (isFrl)
-        *isFrl = true;
-    return "FRL, not planned";
+    if (!p.ok)
+        return "no link";
+    switch (p.mode) {
+    case HdmiMode::Tmds: return "TMDS";
+    case HdmiMode::TmdsScrambled: return "TMDS scrambled";
+    case HdmiMode::Frl: break;
+    }
+    return std::string("FRL ") + frlName(static_cast<int>(p.frl));
 }
 
 std::string linuxLinkText(const capture::LinuxLink &l)
@@ -90,9 +91,7 @@ std::string linuxLinkText(const capture::LinuxLink &l)
 
 bool linksAgree(const DisplayInfo &info, Transport transport, const Timing &t, const capture::LinuxLink &l)
 {
-    bool frl = false;
-    const std::string ours = linkText(info, transport, t, l.hdr ? 10 : 8, &frl);
-    return !frl && ours == linuxLinkText(l); // an FRL row agrees only once the rate is planned (issue #21)
+    return linkText(info, transport, t, l.hdr ? 10 : 8) == linuxLinkText(l);
 }
 
 const char *vrrSourceName(VrrSource s)
@@ -288,8 +287,7 @@ int showBridge(const std::string &dir)
     }
     std::printf("\n%s%sSummary: %s (dGPU DP, dGPU HDMI, iGPU HDMI: %s Linux modes, with Linux's two extra rules)%s\n", bold(),
                 ok ? green() : red(), ok ? "MATCH" : "MISMATCH", summary.c_str(), reset());
-    std::printf("%sLink colours: green = our planner picks the link Linux used (not that a picture appeared). FRL rates aren't planned yet, so FRL rows aren't green.%s\n",
-                dim(), reset());
+    std::printf("%sLink colours: green = our planner picks the link Linux used (not that a picture appeared).%s\n", dim(), reset());
     return ok ? 0 : 1;
 }
 

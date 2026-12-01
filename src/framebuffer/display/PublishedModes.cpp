@@ -34,6 +34,7 @@ struct LinkInfo {
     bool dsc;
     uint16_t bppX16;
     uint8_t slices;
+    FrlRate frl; // None unless the mode needs FRL
 };
 
 // Whether this output can show the timing at the depth, and which link state it needs.
@@ -41,10 +42,10 @@ LinkInfo linkFor(const PublishPolicy &policy, const Timing &timing, uint8_t bits
 {
     if (policy.transport == Transport::DisplayPort) {
         const DpLinkPlan plan = planDpLink(policy.dp, timing, bits);
-        return {plan.ok, plan.dsc, plan.dscBppX16, plan.dscSlices};
+        return {plan.ok, plan.dsc, plan.dscBppX16, plan.dscSlices, FrlRate::None};
     }
     const HdmiLinkPlan plan = planHdmiLink(policy.hdmi, timing, bits);
-    return {plan.ok, false, 0, 0};
+    return {plan.ok, false, 0, 0, plan.ok ? plan.frl : FrlRate::None};
 }
 
 void put(PublishedModes *out, const Timing &timing, uint32_t refreshMilliHz, ModeVariant variant, uint8_t bits,
@@ -163,7 +164,7 @@ uint32_t publishedModeId(const Timing &t, ModeVariant variant)
             hash ^= static_cast<uint32_t>(w >> shift & 0xff);
             hash *= 16777619u;
         }
-    hash &= 0x7fffffff;
+    hash &= kMaxPublishedModeId;
     return hash == 0 ? 1 : hash;
 }
 
@@ -176,7 +177,7 @@ uint32_t freePublishedModeId(const PublishedModes &published, uint32_t wanted)
         for (uint16_t i = 0; i < published.count; i++)
             if (published.modes[i].id == id) {
                 taken = true;
-                id = id == 0x7fffffff ? 1 : id + 1;
+                id = id == kMaxPublishedModeId ? 1 : id + 1;
                 break;
             }
     }
@@ -198,8 +199,8 @@ void buildPublishedModes(const DisplayInfo &info, const ModeList &list, const Pu
     // Fixed modes first, so that a twin never precedes the mode it copies.
     for (uint16_t i = 0; i < list.count; i++) {
         const Mode &m = list.modes[i];
-        if (m.timing.interlaced || (m.flags & kTimingYcbcr420Only))
-            continue;
+        if (m.timing.interlaced || (m.flags & kTimingYcbcr420Only) || hTotal(m.timing) == 0 || vTotal(m.timing) == 0)
+            continue; // the mode list holds no empty timing, but the rates below divide by its size
         const LinkInfo link = linkFor(policy, m.timing, kSdrBits);
         if (!link.ok)
             continue;
@@ -211,9 +212,10 @@ void buildPublishedModes(const DisplayInfo &info, const ModeList &list, const Pu
     const uint16_t fixedCount = out->count;
     for (uint16_t f = 0; f < fixedCount; f++) {
         const PublishedMode &m = out->modes[f];
-        const LinkInfo sdrLink = {true, m.dsc, m.dscBppX16, m.dscSlices};
+        const LinkInfo sdrLink = {true, m.dsc, m.dscBppX16, m.dscSlices, FrlRate::None};
         const LinkInfo hdrLink = hdrDisplay ? linkFor(policy, m.timing, kHdrBits) : LinkInfo{};
-        const bool hdmiTooFast = policy.transport == Transport::Hdmi && floorHz(m.refreshMilliHz) > policy.hdmiHdrMaxHz;
+        const bool hdmiTooFast = policy.transport == Transport::Hdmi
+                                 && (floorHz(m.refreshMilliHz) > policy.hdmiHdrMaxHz || hdrLink.frl > policy.hdmiHdrMaxFrl);
         const bool hdr = hdrLink.ok && !hdmiTooFast;
         if (hdr)
             put(out, m.timing, m.refreshMilliHz, ModeVariant::Hdr10, kHdrBits, 0, hdrLink);
