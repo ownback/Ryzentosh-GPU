@@ -98,7 +98,7 @@ Why 240 Hz needs DSC: FEC is on in every mode (also with HBR, HBR2), and its ove
 
 ## 7. VRR
 
-[M] `A/dtn-vrr.txt`, `A/dtn-hdrvrr.txt`, `B/dtn-vrr.txt`: OTG `vmin`=`vmax` with `vmin_sel`=`vmax_sel`=1, and three different V_TOTAL register values in the three dumps (4423, 2943, 4880 = lines − 1). [I] that V_TOTAL is rewritten per frame: these are single snapshots, and `vmin_sel`=`vmax_sel`=1 also appears in the non-VRR dump, so it isn't evidence of VRR. The line rate is 388.511 kHz (1056.75 MHz / 2720).
+[M] `A/dtn-vrr.txt`, `A/dtn-hdrvrr.txt`, `B/dtn-vrr.txt`: in the OTG table `vmin` = `vmax` = 4423, 2943 and 4880 while `vtot` stays 1618 in all three dumps and `vmin_sel`=`vmax_sel`=1. In the non-VRR dumps (for example `dtn-2560x1440@239.97.txt`) `vmin` = `vmax` = `vtot` = 1618 with the same select bits, so what marks VRR here is `vmin` = `vmax` ≠ `vtot`. [I] that V_TOTAL is rewritten per frame: these are single snapshots. The line rate is 388.511 kHz (1056.75 MHz / 2720).
 
 | Target | V_TOTAL | Extension over 1619 |
 |---|---|---|
