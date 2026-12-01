@@ -1,6 +1,6 @@
 # ADR-0001: display driver (M1.0)
 
-Status: **proposed, 2026-12-01.** Author: claude-opus-5-5 / xhigh. Independent review: claude-fable-5-2 / high, first pass "not yet" (3 blocking, 9 should-fix); this text is the rewrite, and a fresh re-check is pending. See "Review record" at the end. Issue ownback/Ryzentosh-GPU#16. Inputs: [RB-0006](../re/RB-0006-display-ground-truth.md) (Linux ground truth), [RB-0007](../re/RB-0007-display-path-25G241.md) (25G241 facts), [RB-0004a](../re/RB-0004a-metal-loading-chain.md), control-plane ADR-0004, ADR-0005, ADR-0006.
+Status: **proposed, 2026-12-01.** Author: claude-opus-5-5 / xhigh. Independent review: claude-fable-5-2 / high, twice, both "not yet" (3 blocking then 2 blocking fact errors, fixed); this text is the second rewrite, and a re-check of it is pending. See "Review record" at the end. Issue ownback/Ryzentosh-GPU#16. Inputs: [RB-0006](../re/RB-0006-display-ground-truth.md) (Linux ground truth), [RB-0007](../re/RB-0007-display-path-25G241.md) (25G241 facts), [RB-0004a](../re/RB-0004a-metal-loading-chain.md), control-plane ADR-0004, ADR-0005, ADR-0006.
 
 **Nothing here is built or loaded yet.** Every kext build, load or boot below needs the Orchestrator, the EFI lock and an owner test boot.
 
@@ -23,64 +23,72 @@ A framebuffer for the RX 7900 XTX on 25G241, later also for the Raphael iGPU, th
 | Fact | Mark |
 |---|---|
 | Boot order: boot KC, then system KC, then auxiliary KC. The kernel refuses the auxiliary KC before the system KC | [V] xnu-12377.1.9 `OSKext.cpp` (an older point release than the installed 12377.161.15) |
-| One driver per match category. Candidates of one matching pass are tried by score; if `start` fails, the next one is tried. A category that already has a client is **not** taken over later (the replacement rule covers only boot-KC drivers on the root-media path) | [V] `IOService.cpp`, same release |
-| IONDRV: category `IOFramebuffer`, scores 20000 (name `display`) and 0 (PCI class), `OSBundleRequired` = Safe Boot. Apple's AMD wrangler: same category, score 60000 | [V] KDK Info.plists |
-| Safe Mode loads only kexts whose `OSBundleRequired` is Root, Local-Root, Network-Root, Safe Boot or Console | [V] `OSKext.cpp` |
+| System and auxiliary KC are loaded in one request, and **the personalities of both go to IOKit in one call after both are loaded** | [V] `OSKext.cpp:13201-13430`, same release |
+| One driver per match category. Matching walks the candidates by score. A higher-score personality whose kext isn't loaded yet makes matching wait ("stalling for module"); if that kext can never load, or the class can't be allocated, or `start` fails, the next candidate is tried | [V] `IOService.cpp:3985-4080`, `IOCatalogue.cpp:636-648`, same release; behaviour of the installed release and on hardware [I] |
+| A category that already has a client is not taken over later. Exceptions: a boot-KC client that set `IOPrimaryDriverTerminateOptions` and isn't on the root-media path is terminated with rematch when a non-boot personality matches, and DriverKit personalities | [V] `IOService.cpp:5312-5322, 5452-5477` |
+| IONDRV: category `IOFramebuffer`, scores 20000 (name `display`) and 0 (PCI class), `OSBundleRequired` = Safe Boot. Apple's AMD wrangler: same category, score 60000, and it's in the same KC as IONDRV | [V] KDK Info.plists |
+| Safe Mode loads only kexts whose `OSBundleRequired` is Root, Local-Root, Network-Root, Safe Boot or Console | [V] `OSKext.cpp:5156-5184` |
 | The auxiliary KC on this machine holds `org.vermilion.accel`, the known-good's framebuffer and accelerator | [V] `kmutil showloaded` |
-| In 6 of 6 logged boots (27 Nov to 1 Dec) that kext was marked loadable 7.1 to 8.8 s after the kernel started and 4.0 to 5.5 s after WindowServer's first log line | [V] unified log, times to about 1 s |
-| In today's boot the first WindowServer (started 07:51:05.3) opened its one framebuffer at 07:51:14.7, about 4 s **after** the auxiliary kext became loadable. Later the legacy `phxboot` job restarted WindowServer | [V] one boot; that it was `IOKitWaitQuiet` that held it is [I] |
+| **The known-good works like option (c)** (2026-12-01, details in RB-0007 §6): an EFI-injected class (`PhxFBSquatter`, score 30000, category `IOFramebuffer`) holds the dGPU's category while NVRAM `phxfb-squat` is set; a framebuffer from the auxiliary KC (`PhxAMDFB`) attaches to a separate nub; no IONDRVFramebuffer instance exists | [V] ioreg, `nvram -p` |
+| Nothing gives IONDRV its place back in such a boot: Vermilion's way out is a reboot with a kill switch, and macOS can't clear the NVRAM variable (OpenCore `DisableVariableWrite`) | [V] daemon log; [O] Vermilion's notes |
+| Vermilion's notes: a boot with the variable set stays dark until the boot daemon arms the display; Recovery would have no display while it's set (their own mark: unverified); **Reset NVRAM in the OpenCore picker** deletes it and the firmware display (IONDRV) comes back. Their log of 2026-11-19 describes Recovery's Terminal in use after such a reset | [O], study-only, not checked by us |
+| In 6 of 6 logged boots (27 Nov to 1 Dec) the kernel loaded the auxiliary KC 17 to 22 ms after the system KC, 4.9 to 5.8 s after the kernel started (`KextLog: Loading Aux KC`; log excerpts in RB-0007 §5). Vermilion's kext is loaded later, by the `phxboot` job's `kmutil load` (the kernel logs "marked as loadable" 7.1 to 8.8 s after the start). That later time says nothing about a kext that IOKit matches by itself | [V] unified log |
+| In all six logged boots (all squat boots) the first WindowServer opened exactly one framebuffer (`GPU: FB: 1 of 1 opened`), 8.0 to 9.4 s after its first log line. It was `PhxAMDFB`, which exists only after the daemon's bring-up. WindowServer was killed and restarted by the `phxboot` job about 5 s later | [V] for the order; that it was waiting for a framebuffer is [I] (the log shows only silence from its main thread until then) |
 | `kmutil trigger-panic-medic` (Recovery only) removes the **whole** auxiliary collection and **all** kext approvals | [V] man page |
-| `AAPL,iokit-ndrv` is a marker IONDRV sets, not a hook for a driver of ours | [V] KDK disassembly |
+| `AAPL,iokit-ndrv` is a marker IONDRV sets, not a hook for a driver of ours | [V] KDK disassembly (not re-checked by the reviewer) |
 | `IOFramebuffer` is abstract (`MetaClass::alloc` returns NULL); a class object created outside a kext's load window is logged and not registered | [V] KDK; `OSMetaClass.cpp` |
+| An IONDRV desktop on this GPU under 25G241 has never been observed by us: the known-good never lets it start | [V] absence in ioreg; consequences below |
 
 ### Options
 
-- **(a) One kext in the EFI that reaches the class at run time: rejected.** The base class is abstract, its constructor and class object are not exported to an injected kext, and a subclass can't be registered after loading. What remains is resolving private symbols in the running kernel, which the parity rule forbids.
-- **(b) One kext in `/Library/Extensions` (auxiliary KC).** Normal linking. IONDRV (system KC) owns the category before our kext arrives [I, from the two rules above], so (b) works only if something keeps IONDRV off, and the known static way (`AAPL,iokit-ignore-ndrv` in the EFI) also applies in boots where our kext does not exist.
-- **(c) Early core in the EFI (boot KC) plus a framebuffer adapter in the auxiliary KC.** The core takes the `IOFramebuffer` category by score, as Apple's wrangler does, and offers a nub to the adapter. If the gate is missing, the core's `probe` returns NULL and IONDRV attaches as today. If the adapter does not show up, the core has to give the device back (a watchdog that terminates the core so that IONDRV matches again). That watchdog is unproven.
+- **(a) One kext in the EFI that reaches the class at run time: rejected.** The base class is abstract, its constructor and class object can't be linked by an injected kext, and a subclass can't be registered after loading. What remains is resolving private symbols in the running kernel, which the parity rule forbids.
+- **(b) One kext in `/Library/Extensions` (auxiliary KC), matched by score.** Its personality on the `IOPCIDevice` has the category `IOFramebuffer`, a score above 20000 (IONDRV) and **the gate as an `IOPropertyMatch`**, so the kext isn't loaded at all where the gate is missing. [I, from the two rows above] it's tried before IONDRV in the same pass, and IONDRV is the next candidate when ours is absent or its `start` fails. No EFI core, no static `AAPL,iokit-ignore-ndrv`, no watchdog. **Not shown:** that it beats IONDRV in the first pass on the installed kernel (Q7).
+- **(c) Early core in the EFI (boot KC) plus a framebuffer adapter in the auxiliary KC.** The mechanism is the one the known-good uses today: a boot-KC class takes the category **by being first** (its personality exists before IONDRV's), an auxiliary-KC framebuffer attaches to a separate nub [V for the parts, not for ours]. If the gate is missing the core's `probe` returns NULL and IONDRV can attach. If the adapter doesn't show up, the core must give the device back. The source allows it: `terminate(kIOServiceTerminateWithRematch)` makes the provider register again (`IOService.cpp:2650`; a plain `terminate()` doesn't). **Conditions:** it needs that option, works only while the GOP mode is untouched (ladder rungs up to 3), and it is a timeout in shipped code, which needs a justification under rule 2. Worth evaluating instead of a timeout [I]: `IOMatchDefer`, which defers a boot-KC personality to the pass after the daemon's KCs (`IOService.cpp:4211-4226`).
 - **Static `AAPL,iokit-ignore-ndrv` is never shipped in any option.**
-- **Security cost of (b) and (c):** a third-party kext in the auxiliary KC needs SIP to stay relaxed on that installation, as it is today for Vermilion's. Which bits are the minimum (`0x1` + `0x200` is the usual set) and whether one approval is enough are [I].
+- **Security cost of (b) and (c):** a third-party kext in the auxiliary KC needs SIP to stay relaxed, as it is today for Vermilion's. `csr-active-config` is set per EFI configuration, not per installation; approvals are per installation. Which bits are the minimum (`0x1` + `0x200` is the usual set) and whether one approval is enough are [I].
 
 ### What happens in each kind of boot
 
-"Candidate" = the internal slot chosen with F8. "Known-good" = the USB stick, the BIOS default, today with the Vermilion kexts.
+"Candidate" = the internal slot chosen with F8. "Known-good" = the USB stick, the BIOS default, today with the Vermilion kexts. **All cells are [I] unless marked.**
 
-| Boot | (b) with static ignore-ndrv | (c) with score and watchdog | How to get the picture back |
+| Boot | (b) by score | (c) by being first | How to get the picture back |
 |---|---|---|---|
-| Candidate, normal | Dark from the kernel's console handover until our kext attaches (at least 7 to 9 s). If it doesn't load: black | Dark until the adapter attaches; if it doesn't, IONDRV returns after the watchdog time [I, unproven] | Power-cycle; the USB boots by default |
-| Candidate, Safe Mode | Black: our kext isn't loaded [I] and IONDRV is kept off | IONDRV, as today, if the core leaves `OSBundleRequired` unset so it isn't loaded [V for the rule, I for our case] | Power-cycle |
-| Recovery or installer started from the candidate | Black: no auxiliary KC [I], IONDRV kept off | IONDRV after the watchdog time [I], if OpenCore injects the core there at all [I] | Power-cycle. **Rule: Recovery is never started from the candidate** |
-| Known-good, normal | Our kext is present but inert without the candidate's property. **If our kext crashes at load, or the rebuild of the auxiliary KC fails, the known-good is affected too** | Same for the adapter; the core isn't there | See "the open hole" |
-| Known-good, Recovery | As today | As today | **What it shows today is not known** |
-| Known-good, Safe Mode | As today | As today | **What it shows today is not known** |
+| Candidate, normal | Until the auxiliary KC is loaded (about 5 to 6 s after the kernel starts) there is no framebuffer; the screen may keep the firmware picture or go dark. Then ours, else IONDRV | Same until the adapter attaches; if it doesn't, the core hands the device back (condition above) | Power-cycle; the USB boots by default |
+| Candidate, Safe Mode | IONDRV: our kext has no `OSBundleRequired` and isn't loaded [V for the rule] | IONDRV, if the core has no `OSBundleRequired` either | Power-cycle |
+| Recovery or installer started from the candidate | IONDRV: no kext of ours there | IONDRV after the hand-back, if OpenCore injects the core there at all | Power-cycle. **Rule: Recovery is never started from the candidate** |
+| Candidate EFI booting the **known-good's installation** | Our kext, its approval and WindowServer's saved settings would be in the installation the known-good uses | Same for the adapter | **Not done:** this is what Q6 (a separate test installation) is for |
+| Known-good, normal | The personality doesn't match without the gate, so our code is never loaded. **If the rebuild of the auxiliary KC fails or breaks it, the known-good is affected too** | Same for the adapter; the core isn't there | See "the open hole" |
+| Known-good, Recovery | As today | As today | **Probably dark while `phxfb-squat` is set** (no auxiliary KC there). Way back per Vermilion's notes: Reset NVRAM in the picker, then Recovery shows the firmware display [O]. To be looked at once (Q1) |
+| Known-good, Safe Mode | As today | As today | **Probably dark for the same reason** (the squatter is `OSBundleRequired` Root, the auxiliary kext is not). Same way back |
 | macOS update or installer reboots | They run through the BIOS default, so the known-good | Same | As the known-good |
 
-**The open hole.** The known-good's picture depends on the same auxiliary KC that (b) and (c) have to change. If a change breaks it, rescue goes through Recovery, and it is not known whether Recovery shows a picture on this machine today (it starts through the same known-good EFI). `trigger-panic-medic` would also remove Vermilion's kext, so it is not a way back to the known-good; afterwards the approvals have to be given again.
+**The open hole.** The known-good's picture depends on the auxiliary KC and the daemon that (b) and (c) have to live next to. If a change breaks it, the known-good's squat boots stay dark (reachable over the network, per Vermilion's notes). The way back would be Reset NVRAM in the OpenCore picker: the firmware display (IONDRV, slow) doesn't need the auxiliary KC. That path is [O] from the notes, not checked by us, and its whole cost (what else Reset NVRAM changes on this board) isn't known. `trigger-panic-medic` would also remove Vermilion's kext, so it isn't a way back to the known-good; afterwards the approvals have to be given again.
 
 ### What has to be known first (nothing here changes the machine except where stated)
 
 | # | Question | How | Who |
 |---|---|---|---|
-| Q1 | Do Recovery and Safe Mode via the known-good show a picture today? | Look, at a reboot that happens anyway | owner |
-| Q2 | What does the known-good show when its auxiliary kext does not load (Vermilion's notes say that happens)? | Read the notes as facts | Lead |
-| Q3 | Does WindowServer always wait for the auxiliary KC? Today it did (one boot, table above) | Existing logs, more boots | Lead |
+| Q1 | Does Recovery via the known-good show a picture today? Expected: dark while `phxfb-squat` is set; the notes say Reset NVRAM in the picker brings the firmware display back | Look at one Recovery start, before and after Reset NVRAM (the second only if the owner agrees: it clears NVRAM) | owner |
+| Q2 | What does the known-good show when its auxiliary kext does not load? Vermilion's notes: the daemon loads it with `kmutil load -p`; without it the squat boot stays dark, reachable over the network | Answered from notes [O]; not tested | Lead (done) |
+| Q3 | How long does WindowServer wait for a framebuffer? In all six logged boots the first one opened one framebuffer 8.0 to 9.4 s after its first log line, about 7 s after the auxiliary KC was loaded [V]; that it was waiting is [I]; not a promise of IOKit | Existing logs (done) | Lead |
 | Q4 | Can a saved auxiliary KC be put back, and from where? | Documentation, then only on the test installation (Q6) | Lead, owner |
 | Q5 | Does a core that gives the device back really let IONDRV attach again? | Test installation | owner boot |
-| Q6 | **A separate macOS installation for tests** (own volume group or disk, so its auxiliary KC and approvals are not the known-good's) | Needs space or a disk | owner |
+| Q6 | **A separate macOS installation for tests** (own volume group, so its auxiliary KC and approvals are not the known-good's) | Free space on the current disk (the hardware is fixed) | owner |
+| Q7 | Does an auxiliary-KC personality with a higher score beat IONDRV in the first pass on 25G241? | Test installation | owner boot |
 
-**Lead's leaning (not a recommendation):** no option is ready. If the questions come out well, (c) looks better than (b), because Safe Mode, Recovery and a boot without the adapter fall back to IONDRV by construction instead of by an EFI property. Nothing that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` should run on the installation the known-good boots from; Q6 comes first.
+**Lead's leaning (not a recommendation):** no option is ready. (b) is the smaller design and, if Q7 says yes, needs neither the EFI core nor the hand-back. (c) is the fallback. Both put our kext into the same collection as the known-good's, so neither closes the open hole, and nothing that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` runs on the installation the known-good boots from. Q6 comes first.
 
 ### In plain words (for the owner)
 
-Apple's graphics base classes sit in a part of macOS that our bootloader can't link against. A driver that uses them must be installed on the Mac itself, in a collection of extra kexts. Today's display driver for the USB known-good lives in that same collection. If we change the collection and something goes wrong, both the test setup and your known-good can lose the picture, and I don't know whether Recovery would still show one. So I'm not asking you to choose yet. The safe way forward is a second macOS installation, used only for tests, so that a mistake there can't reach the one you work on. Until then the work that needs no kext goes on.
+Apple's graphics base classes sit in a part of macOS that our bootloader can't link against. A driver that uses them has to be installed on the Mac itself, in a collection of extra kexts. The USB known-good's display driver lives in that same collection. If we change the collection and something goes wrong, the known-good can lose its picture too, and I haven't checked whether Recovery would still show one (probably not today, because the known-good keeps its screen through an NVRAM setting). So I'm not asking you to choose how the driver is installed yet. What would make it safe is a second macOS installation, used only for tests, so that a mistake there stays out of the installation you work on. It isn't a perfect wall: both use the same Mac, the same NVRAM and the same graphics card, and macOS security stays partly switched off as it is today. Until then the work that needs no kext goes on.
 
-Rules for every later option: the driver does nothing unless the candidate EFI asks for it; a kill switch is checked before any register access; no code runs before `start()`; nothing is ever written to the ESP by the driver.
+Rules for every later option: the driver does nothing unless the candidate EFI asks for it, and the request is part of the kext's matching rules so that it isn't even loaded otherwise; a kill switch is checked before any register access; no hardware access happens before `start()`; nothing is ever written to the ESP by the driver.
 
 ## Decision 2: IOFramebuffer shape
 
 Follow the **responsibilities** of Apple's AMD stack (RB-0007 §2), with our own code and names:
 
-1. **Wrangler** (`IOService`, PCI match on 0x744c and 0x164e): claims the device, sequences HW services → controller → accelerator through properties on the PCI node, as Apple does. [V] for the pattern. In option (c) it runs early, claims the `IOFramebuffer` match category by score, and its `probe` returns NULL when the gate is missing (so IONDRV attaches as today). It doesn't link against IOGraphicsFamily.
+1. **Wrangler** (`IOService`, PCI match on 0x744c and 0x164e): claims the device, sequences HW services → controller → accelerator through properties on the PCI node, as Apple does. [V] for the pattern. In option (c) it runs early, takes the `IOFramebuffer` match category by being first, and its `probe` returns NULL when the gate is missing. It doesn't link against IOGraphicsFamily. In option (b) the personality itself carries the gate.
 2. **Display controller** (one per GPU): owns DCN, DMUB, PSP/SMU clients, link training, HPD, EDID, and the mode list.
 3. **One framebuffer object per physical output** (RX 7900 XTX: DP-1..3 and HDMI-A-1, the connectors in RB-0006 §9; iGPU HDMI and DP), each an `IOFramebuffer` subclass. [I] that one object per output (rather than per OTG) is the right granularity; the DCN 3.2 limit of four OTGs matches the dGPU's four outputs. Interface: the `IOFramebuffer.h` pure virtuals (`getApertureRange`, `getPixelFormats`, `getDisplayModeCount`, `getDisplayModes`, `getInformationForDisplayMode`, `getPixelFormatsForDisplayMode`, `getPixelInformation`, `getCurrentDisplayMode`) plus `setDisplayMode`, `enableController`, `setCursorImage/State`, `registerForInterruptType` (VBL), `getTimingInfoForDisplayMode`, `validateDetailedTiming`, `setDetailedTimings`, `getDDCBlock`, `connectFlags`, `getAttribute(ForConnection)`, `setAttribute(ForConnection)`, `getStartupDisplayMode`, `connectionChange`, power-state methods. Rule from RedNavi: `getAttributeForConnection` may get a NULL value pointer; never write through it.
 4. The **accelerator** object is separate and not part of M1.
@@ -91,7 +99,7 @@ Follow the **responsibilities** of Apple's AMD stack (RB-0007 §2), with our own
 
 **VRR (DP).** [V] (RB-0007 §3): macOS offers a variable mode when the mode has a non-zero `verticalBlankingExtension`, the timing range has `kIORangeSupportsVRR`, and the EDID says DisplayPort with continuous frequency. The plan: fixed modes as they are (extension 0) plus one **variable twin** per (resolution, max refresh) that carries the extension. The extension is `floor(line rate / min refresh) − vtotal` (PR #18 `verticalBlankingExtension`: 1440p240 gives 4856 for 60 Hz, 6474 for 48 Hz). Hardware side: DRR via OTG V_TOTAL_MIN/MAX and the DMUB DRR path, as Linux does (RB-0006 §7).
 
-**VRR floor: OWNER.** The EDID says 48 Hz; the owner wants 60 (OLED flicker near 48 [O in Vermilion notes]). The label in System Settings comes from the EDID, and changing the EDID makes macOS treat the display as new. Options: (i) advertise `verticalBlankingExtension` for 60 only, without touching the EDID (the label may still say 48: where the label comes from is not verified); (ii) patch the EDID copy macOS sees (Vermilion's way; it creates a new display identity). Advertising 48 and stopping the hardware at 60 is not offered: macOS would pace 48 to 60 Hz that the panel never follows. Recommendation if asked: (i), verify with the panel.
+**VRR floor: OWNER.** The EDID says 48 Hz; the owner wants 60 (OLED flicker near 48 [O in Vermilion notes]). The label in System Settings comes from the EDID, and changing the EDID makes macOS treat the display as new. Options: (o) 48 Hz as the EDID says, which is what a Mac would do; (i) advertise `verticalBlankingExtension` for 60 only, without touching the EDID (the label may still say 48: where the label comes from is not verified, and whether macOS then paces 60 is not either); (ii) patch the EDID copy macOS sees (Vermilion's way; it creates a new display identity). **60 is a deliberate deviation from what the display declares**, wanted because of the panel's flicker. Advertising 48 and stopping the hardware at 60 is not offered: macOS would pace 48 to 60 Hz that the panel never follows. Recommendation if asked: (i) if the owner wants 60, verify with the panel; otherwise (o).
 
 **HDMI.** [V] CoreDisplay's HDMI VRR and FRL switches are off by default. We don't flip a system preference (parity). So HDMI offers fixed modes only until Apple's side enables them; VRR on HDMI is not promised. **Open:** what exactly `enableHDMIFRL` gates is not established. Linux used FRL for 1440p@240 SDR, 4K@120 and 1440p@120 HDR over HDMI, so with the switch off macOS may never show those modes. That would also remove the 120 Hz HDR twins below.
 
@@ -104,7 +112,7 @@ Follow the **responsibilities** of Apple's AMD stack (RB-0007 §2), with our own
 ## Decision 4: firmware
 
 - M1 rungs 0–4 below need **no firmware upload**: they reuse the VBIOS/GOP state (DMUB running, link up).
-- Later display work (own DMCUB, DSC/FRL at rates GOP doesn't train, power) needs DMCUB, PSP SOS/TA and SMU firmware, from the user's system, not from our repo or release. **OWNER:** which source: (i) Ryzentosh-POST downloads linux-firmware from kernel.org and checks SHA-256 against a list in the repo, or (ii) the user supplies the files. The kernel reads them with `OSKextRequestResource` (public KPI, RB-0007) from the installed kext's Resources, or through a root-only user client fed by a helper. An EFI-injected core (option (c)) has no resource path, so the second way is the only one there.
+- Later display work (own DMCUB, DSC/FRL at rates GOP doesn't train, power) needs DMCUB, PSP SOS/TA and SMU firmware, from the user's system, not from our repo or release. **OWNER:** which source: (i) Ryzentosh-POST downloads linux-firmware from kernel.org and checks SHA-256 against a list in the repo, or (ii) the user supplies the files. **How the files reach the kernel is open:** `OSKextRequestResource` is exported (RB-0007) but whether it works under kernelmanagerd is not verified, and files inside an approved kext's bundle change that kext (a rebuild of the auxiliary KC) or have to be shipped with it (not from our repo). A root-only user client fed by a helper is the other route; a helper that runs at boot needs a justification under rule 2. This question, not the source, depends on Decision 1.
 - Every blob is checksummed against an allow-list (name, size, SHA-256) **before** any upload. Wrong hash, or no firmware: log once, stay on the firmware/GOP state, never half-initialise. The PSP is the only party that validates signatures; we never bypass it.
 - The exact upload order (PSP bootloader → SOS → TA → SMU → DMUB) is unresearched for this card in macOS: research issue, no code from amdgpu.
 
@@ -118,8 +126,10 @@ Evidence so far: the auxiliary KC is available 7 to 9 s after the kernel starts 
 
 Vermilion boots from the same Data volume, so it is the main hazard during development:
 - **The auxiliary KC is shared with the known-good** (Decision 1, "the open hole"). Nothing of ours is added to it on the known-good's installation.
+- **`phxboot` loads the auxiliary kext in every boot** [V, log of 2026-12-01: `kmutil load` by the daemon, pid of a bash under `local.phxboot`]. A candidate boot would run that too: the kext is loaded into the kernel, and only its personalities stay unmatched (`nmxgpu-claimed`, `PhxDisplay`).
 - **Never two drivers on one device.** The candidate EFI removes `VermilionBoot.kext` (and the other Vermilion EFI kexts) and has our entry. Vermilion's auxiliary kext stays installed: its personalities require a provider that VermilionBoot publishes (`PhxDisplay`, or the property `nmxgpu-claimed`), so it stays inert [I, from its Info.plist].
-- **The `local.phxboot` LaunchDaemon still runs in every boot.** It waits for Vermilion state, then may restart WindowServer and rewrite WindowServer preferences [from its script: it reads `debug.phxfb0_offer` and imports `com.apple.windowserver`]. A candidate boot must not be disturbed by it. It has an off switch file (`phxboot-off`); creating or removing it is an owner action (**OWNER**).
+- **Known-good and NVRAM:** the firmware variable `phxfb-squat` stays set for every boot (macOS can't clear it). A candidate without VermilionBoot ignores it.
+- **The `local.phxboot` LaunchDaemon still runs in every boot.** It waits for Vermilion state, then may restart WindowServer and rewrite WindowServer preferences [from its script: it reads `debug.phxfb0_offer` and imports `com.apple.windowserver`]. A candidate boot must not be disturbed by it. It has an off switch file (`phxboot-off`), but the daemon reads it from the installation's data volume, so it also changes the next known-good boot (that one stays on the firmware display until the file is removed). A separate test installation (Q6) doesn't have the daemon at all, so it needs no switch. Until Q6 exists, no candidate boot that needs the auxiliary KC is run; rungs 0b and 1 need a read-through of what the daemon does without VermilionBoot, which hasn't been done, and the Orchestrator's agreement.
 - The candidate uses its own log/identifier prefix `RyzentoshGPU`, its own properties, and reads no Vermilion state. Vermilion's user-space bundles (`/Library/GPUBundles`) are untouched.
 - Dual-GPU: a later test with the iGPU as the boot GPU must not hold a Vermilion-driven dGPU at the same time.
 
@@ -142,8 +152,9 @@ Vermilion boots from the same Data volume, so it is the main hazard during devel
 | Rung | What happens | Writes hardware? | Fails safely because |
 |---|---|---|---|
 | 0 | Host tests, `make show`, `make live` (PR #18 and the PRs on it) | no | no boot needed |
-| 1 | **Read-only identification.** Match the PCI device, read the VBIOS from the ACPI `VFCT` table (no register access) and the GOP framebuffer layout, log them. No `IOFramebuffer`, no match category, IONDRV untouched. Reading BAR5 registers uses an allow-list. **IP discovery is not part of this rung:** its table sits at the top of VRAM, and if macOS maps only part of BAR0, reaching it needs index/data register writes; that source has to be settled first | register reads only, allow-listed | the IONDRV desktop stays; a hang comes from a gated-block read and is a bug of our allow-list |
-| 2 | **Adopt the GOP framebuffer:** publish one `IOFramebuffer` over the existing scanout, one mode, software compositor (T-0002). No mode set. IONDRV is kept off by **score** (Decision 1), never by a static property. WindowServer may store settings for the new framebuffer on the data volume | no | power-cycle to the USB |
+| 0b | **Candidate EFI without Vermilion's kexts and without ours.** Does IONDRV give a desktop on this card under 25G241? (It has never been observed.) No code of ours | no | power-cycle to the USB |
+| 1 | **Read-only identification.** Match the PCI device, read the VBIOS from the ACPI `VFCT` table (no register access) and the GOP framebuffer layout, log them. No `IOFramebuffer`, no match category, IONDRV untouched. Reading BAR5 registers uses an allow-list. **IP discovery is not part of this rung:** its table sits at the top of VRAM, and if macOS maps only part of BAR0, reaching it needs index/data register writes; that source has to be settled first | register reads only, allow-listed | no desktop is promised (see 0b); IONDRV untouched; a hang comes from a gated-block read and is a bug of our allow-list |
+| 2 | **Adopt the GOP framebuffer:** publish one `IOFramebuffer` over the existing scanout, one mode, software compositor (T-0002). No mode set. IONDRV is kept off as in Decision 1, never by a static property. WindowServer may store settings for the new framebuffer on the installation's data volume, so this rung runs only on the test installation (Q6) | no | power-cycle to the USB (settings on the test volume stay there) |
 | 3 | Software cursor, gamma as no-op. **No VBL** (see Decision 7): how WindowServer behaves without one is to be measured | no | as 2 |
 | 4 | Full EDID through AUX/DDC (first writes: AUX/I2C engines only) | yes, AUX block | link and scanout unchanged |
 | 5 | Same-timing mode set (re-program the current mode, then go back), one resolution change at 60 Hz SDR | yes, OTG/plane/PHY | auto-revert, below |
@@ -152,7 +163,9 @@ Vermilion boots from the same Data volume, so it is the main hazard during devel
 | 8 | VBL and HPD interrupts, hot-plug, second output, sleep/wake ×3, firmware upload | yes | power-cycle |
 | 9 | Accelerator (separate ADR) | - | - |
 
-**Auto-revert (test-only, rungs 5 to 7).** Before a mode set the driver saves the current register state. It then waits 15 s for a confirmation and otherwise applies the saved state. The confirmation cannot depend on the screen: it is a command the owner sends from another device (for example over SSH), and the absence of one always means revert. The revert uses the same write path as the mode set, so it can fail too; then a power-cycle is the answer, and the rung is failed.
+**Where the rungs run.** Before Q6 only rungs 0, 0b and 1 can run (for 0b and 1 see Decision 6): rung 1 is EFI-injected only (nothing in `/Library/Extensions`) and doesn't change the installation. Rungs 2 and up are blocked on Decision 1 and run on the test installation.
+
+**Auto-revert (test-only, rungs 5 to 7).** Before a mode set the driver saves the current register state. It then waits 15 s for a confirmation and otherwise applies the saved state. The confirmation can't depend on the screen. The project has no SSH or second machine (`efi-and-boot.md`), so this needs either the owner's agreement to one or a blind keyboard confirmation; **neither is decided**. The absence of a confirmation always means revert. Both this timer and the boot-arg gate below are test-only: they get a feature flag and a removal issue under rule 2 when they are written. The revert uses the same write path as the mode set, so it can fail too; then a power-cycle is the answer, and the rung is failed.
 
 **Boot-arg gate.** Safe only because `boot-args` is in `NVRAM/Delete`. That holds in the Ryzentosh-EFI repository's config; the USB copy has not been checked (precondition for the Orchestrator). It is for research boots only: the end state has empty boot-args, and there the gate is the EFI property alone.
 
@@ -170,13 +183,18 @@ Rules: one change per boot; a rung is passed only with a boot report and an owne
 
 ## Owner decision points
 
-Decision 1 is **not** ready, so it is not on this list. These don't depend on it:
+**Asked of you now** (nothing here touches Decision 1):
 
-1. **VRR floor:** 60 Hz without touching the EDID (recommended if asked) or an EDID copy with 60. 48 Hz is the display's own value.
-2. **HDMI HDR@240 off by default** until a capture shows a picture.
-3. **Firmware source** for later rungs: download by Ryzentosh-POST with a checksum, or user-supplied files. (How the files reach the kernel does depend on Decision 1.)
+1. **Look** whether Recovery and Safe Mode started through the USB known-good show a picture (Q1). Nothing has to be changed for the first look.
+2. **Allow a separate macOS installation for tests** (Q6). It needs free space on the current disk, and one more login for approving a kext there. Until it exists, no candidate boot of ours that needs the auxiliary KC is run.
 
-Waiting for Decision 1: the `phxboot` off switch during candidate boots, and the separate macOS installation for tests (Q6).
+**Decisions that don't depend on Decision 1:**
+
+3. **VRR floor:** 48 Hz as the display says (as a Mac would), 60 Hz without touching the EDID (a deviation you asked for, effect not verified), or an EDID copy with 60.
+4. **HDMI HDR@240 off by default** until a capture shows a picture. Over HDMI the driver also doesn't offer HDR that would need FRL faster than 6G x3.
+5. **Firmware source** for later rungs: download by Ryzentosh-POST with a checksum, or user-supplied files. (How the files reach the kernel does depend on Decision 1.)
+
+Not yet: which option (b) or (c), and any change to `/Library/Extensions`, the auxiliary KC or `DeviceProperties`.
 
 ## Consequences
 
@@ -196,4 +214,6 @@ Waiting for Decision 1: the `phxboot` off switch during candidate boots, and the
 
 **First pass (claude-fable-5-2 / high, at 17b7925 plus fe9c637): "not yet".** Blocking: G2 not inert; option (a) not possible and not what G1 tested; boots without the auxiliary KC missing. All three are fixed by withdrawing (a), G1 and G2 and rewriting Decision 1. Should-fix items applied: rung 1 sources, rung 2 by score, rung 3 without polled VBL, defined auto-revert, boot-arg precondition, marks downgraded to [I], the FRL switch, the VRR floor options. The reviewer re-verified the kernel-collection lists, OpenCore's dependency rule, the IONDRV and AMD personalities, the CoreDisplay rules, and about 30 RB-0006 numbers.
 
-**Re-check:** pending.
+**Second pass (claude-fable-5-2 / high, at c3ba106, 2026-12-01): "not yet".** Two fact errors, both fixed: "marked loadable" isn't when the auxiliary KC becomes available (it's Vermilion's `kmutil load`, B1); option (b) rested on an inference the cited source contradicts, and is now redefined by score (B2). The should-fix and nit items are applied (replacement rule, (c)'s wording and hand-back conditions, IONDRV never observed, `phxboot` loads the auxiliary kext, owner points, VRR floor, auto-revert channel, firmware delivery, ladder scope, gate in the personality). The live facts about the known-good (squat boot, RB-0007 §6) were added after that pass.
+
+**Re-check of this version:** pending.

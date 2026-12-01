@@ -77,9 +77,33 @@ Vermilion's findings about VRR and HDR (study-only facts on the same machine) ag
 - [V] `man kmutil`: `kmutil trigger-panic-medic` in Recovery removes the auxiliary KC and all kext approvals, the recovery path for a panicking kext.
 - [I] For an ad-hoc signed third-party kext, SIP bits 0x1 (untrusted) and 0x200 (unapproved) are what let it in here. A Developer ID with Apple's kext-signing entitlement would not need them. Not tested with SIP fully on; no such certificate exists in this project.
 
+[V] **When the auxiliary KC is available (unified log, 27 Nov to 1 Dec 2026, six boots).** Predicate `eventMessage CONTAINS "Loading Aux KC"` (kernel) and `eventMessage CONTAINS "Loading Pageable KC"`; the kernel start is the first kernel log line.
+
+| Boot | Aux KC loaded (after the kernel start) | Vermilion's kext "marked as loadable" |
+|---|---|---|
+| 27 Nov 12:52 | 5.09 s | 7.44 s |
+| 27 Nov 20:14 | 5.34 s | 7.44 s |
+| 27 Nov 21:08 | 5.56 s | 8.57 s |
+| 27 Nov 21:33 | 5.00 s | 7.11 s |
+| 29 Nov 17:42 | 5.75 s | 8.40 s |
+| 1 Dec 07:51 | 4.89 s | 8.76 s |
+
+The aux KC is loaded 17 to 22 ms after the system KC in the same thread. "Marked as loadable" is the kernel's answer to the `phxboot` job's explicit `kmutil load` (`setAuxKCBundleAvailable`), not the KC's own arrival. (Reviewer's table; three rows re-checked by the author.)
+
 ## 5. What was not established
-- How kernelmanagerd orders loading the auxiliary KC against IOKit matching and `IOKitWaitQuiet`; the timing on this machine was not measured.
+- How kernelmanagerd orders loading the auxiliary KC against IOKit matching and `IOKitWaitQuiet`. Timing on this machine was measured in six boots (ADR-0001 Decision 1); the mechanism behind it is not established.
 - Whether IONDRV's attach can be undone later (terminate) without a black screen.
 - The exact meaning of the sink-side bits used by `SupportsHDRMode`.
 - Anything at boot with no framebuffer at all (black from which point).
 - IOAccelerator2 and Metal loading beyond RB-0004a.
+
+## 6. Live known-good display topology (2026-12-01, read-only)
+
+| What | Value | Source |
+|---|---|---|
+| NVRAM | `phxfb-squat` = 1 (stays set: the daemon logs that macOS can't clear it because of OpenCore's DisableVariableWrite) | `nvram -p`, `/var/log/phxboot.log` |
+| dGPU (`VGA@0` in ioreg) | `PhxFBSquatter` (VermilionBoot, EFI-injected; `OSBundleRequired` Root, category `IOFramebuffer`, score 30000, `IONameMatch` `display`, PCI id match) holds the category; `!registered`, no child | `ioreg -l` |
+| Framebuffer | `PhxAMDFB` (VermilionAccel, auxiliary KC) on a `PhxDisplay` nub that NMXAccel publishes; `IONDRVFramebuffer` has 0 instances | `ioreg -l` |
+| When the screen appears | after the boot daemon's bring-up, claim and display arm, ~14 s after WindowServer started; Vermilion's docs: dark until then | daemon log, unified log; [O] Vermilion notes |
+
+Vermilion's source and notes are study-only facts for us (not copied). The squatter shows that a boot-KC class can take the `IOFramebuffer` category before IONDRV, and that a framebuffer from the auxiliary KC can attach to a separate nub. It doesn't show a core that gives the category back.
