@@ -1,12 +1,12 @@
 # RB-0008: display paths in this machine's video BIOS images
 
-Status: 2026-12-01 (claude-opus-5-5 / xhigh), reviewed by claude-fable-5-2 / high ("ready after small fixes", applied here). Issue #23, parser in PR #27 at 7ff8ef1. The paths were first decoded by hand in a separate script, before the parser was written; the parser's output agrees with it.
+Status: 2026-12-01 (claude-opus-5-5 / xhigh), reviewed by claude-fable-5-2 / high ("ready after small fixes", applied here). Issue #23, parser in PR #27 (first decoded at 7ff8ef1, object-id and record rules corrected after the review). The paths were first decoded by hand in a separate script, before the parser was written; the first parser version agreed with it. The table values are asserted in `ground_truth_vbios`, which needs the private table and hasn't been re-run since the correction.
 
 **Source.** The ACPI `VFCT` table of this machine (a private local dump; neither the table nor a checksum of it is in the repository). It holds one image for the RX 7900 XTX (`1002:744c`) and one for the Raphael iGPU (`1002:164e`). Linux takes the dGPU image from the same table (bridge 0001 `dmesg`: "Fetched VBIOS from VFCT"), and the dGPU part number equals the one bridge 0001 recorded. The dump's date and BIOS version are not recorded, so it may predate the current board firmware.
 
 **The tables below are [F]: statements of the firmware.** They say how the board is wired according to its vendor. They aren't tested capabilities. Comparisons with Linux's captures or headers, and everything marked [I], are ours.
 
-**Field meanings** come from linux-amdgpu 9437ee8, `drivers/gpu/drm/amd/include/atomfirmware.h` (connector speed record, line 853; encoder caps, lines 857-869) and the object ids from `amdgpu/ObjectID.h` (type 7 is GRAPH_OBJECT_TYPE_GENERIC). The tree has two sets of masks: `ObjectID.h:157-159` (instance 0x0700, type 0x7000) and the newer `include/displayobject.h:97-98` (0x0F00, 0xF000). The parser uses the newer, four-bit ones (`AtomBios.cpp:53-55`); none of the connector and encoder ids listed below has the extra bits set, so both give the same result for them.
+**Field meanings** come from linux-amdgpu 9437ee8, `drivers/gpu/drm/amd/include/atomfirmware.h` (connector speed record, line 853; encoder caps, lines 857-869) and the object ids from `amdgpu/ObjectID.h` (type 7 is GRAPH_OBJECT_TYPE_GENERIC). The tree has two sets of masks, `ObjectID.h:157-159` (instance 0x0700, type 0x7000) and the newer `include/displayobject.h:97-98` (0x0F00, 0xF000). Linux's parser uses the first (`bios_parser_common.c`), and so does ours since the review (it used four bits each before); for the ids in the tables below both give the same result.
 
 ## RX 7900 XTX (object table 1.5)
 
@@ -33,7 +33,7 @@ Status: 2026-12-01 (claude-opus-5-5 / xhigh), reviewed by claude-fable-5-2 / hig
 
 - Six paths are listed; two have a device tag. The others are unused entries, plus one entry of object type 7 that this parser skips.
 - The DisplayPort path has the bits `HBR3_EN` (0x08) and `USB_C_TYPE` (0x100). **The firmware says that output is a USB-C port, and that the board supports HBR3 on it** (the header's wording is "supported by board", not "enabled"). That agrees with the second iGPU connector Linux lists and the board's rear USB-C. Not shown: lane count, DSC, whether a picture appears. RB-0006 follow-up F3 stays open.
-- The HDMI path's 0x1e0f also has the HBR3 bit (0x08), where it means nothing for HDMI. So this bit isn't evidence about one connector alone. Bits 9 to 12 of 0x1e0f aren't named in the header that was studied; they aren't interpreted.
+- The HDMI path's 0x1e0f also has the HBR3 bit (0x08), where it means nothing for HDMI. So this bit isn't evidence about one connector alone. Bits 9 to 12 (0x1e00) are named in `bios_parser2.c:2206-2210` as temporary definitions: HDMI FRL capable, FRL 8G, 10G and 12G enabled. [F] So the firmware says the iGPU's HDMI output supports FRL up to 12G. Linux used FRL over it (8G x4 and others, RB-0006); 12G isn't shown by any capture.
 - Clocks: boot display clock 625 MHz, display reference and I2C reference 24 MHz.
 
 ## What this does for the driver
