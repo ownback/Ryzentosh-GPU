@@ -24,6 +24,13 @@ constexpr uint32_t kMinVrrSpanMilliHz = 10000;
 uint32_t floorHz(uint32_t milliHz) { return milliHz / 1000; }
 uint32_t ceilHz(uint32_t milliHz) { return (milliHz + 999) / 1000; }
 
+// Any number as a mode ID that IOGraphics passes to the driver.
+uint32_t validModeId(uint32_t id)
+{
+    id &= kMaxPublishedModeId;
+    return id == 0 ? 1 : id;
+}
+
 bool hdr10Wanted(const DisplayInfo &info, Transport transport)
 {
     return supportsHdr10(info) && supportsRgbDepth(info, transport, kHdrBits);
@@ -164,14 +171,13 @@ uint32_t publishedModeId(const Timing &t, ModeVariant variant)
             hash ^= static_cast<uint32_t>(w >> shift & 0xff);
             hash *= 16777619u;
         }
-    hash &= kMaxPublishedModeId;
-    return hash == 0 ? 1 : hash;
+    return validModeId(hash);
 }
 
 uint32_t freePublishedModeId(const PublishedModes &published, uint32_t wanted)
 {
     // IDs of different modes must differ. The candidate order is fixed, so probing is deterministic.
-    uint32_t id = wanted;
+    uint32_t id = validModeId(wanted);
     for (bool taken = true; taken;) {
         taken = false;
         for (uint16_t i = 0; i < published.count; i++)

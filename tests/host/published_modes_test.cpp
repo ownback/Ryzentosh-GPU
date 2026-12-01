@@ -358,8 +358,23 @@ TEST(published_ids_probe_and_wrap)
     CHECK_EQ(freePublishedModeId(*p, 5), 7u);          // the next free one after a run
     CHECK_EQ(freePublishedModeId(*p, 4), 4u);
     CHECK_EQ(freePublishedModeId(*p, 0x3fffffff), 1u); // wraps to 1, not 0 and not into the alias range
+    p->modes[1].id = 0x3ffffffe;
+    CHECK_EQ(freePublishedModeId(*p, 0x3ffffffd), 0x3ffffffdu);
+    p->modes[2].id = 4;
+    CHECK_EQ(freePublishedModeId(*p, 0x3ffffffe), 0x3fffffffu); // the last ID is usable
+    p->modes[1].id = 6;
+    p->modes[2].id = 0x3fffffff;
     p->modes[0].id = 1;
     CHECK_EQ(freePublishedModeId(*p, 0x3fffffff), 2u);
+    // A caller's mistake can't produce an ID that IOGraphics or the framebuffer would misread.
+    CHECK_EQ(freePublishedModeId(*p, 0), 2u); // 0 becomes 1, which is taken
+    CHECK_EQ(freePublishedModeId(*p, 0x40000000), 2u);
+    CHECK_EQ(freePublishedModeId(*p, 0x40000009), 9u);
+    CHECK_EQ(freePublishedModeId(*p, 0x80000009), 9u);
+    CHECK_EQ(freePublishedModeId(*p, 0xffffffff), 2u);
+    p->count = 0;
+    CHECK_EQ(freePublishedModeId(*p, 0), 1u);
+    CHECK_EQ(freePublishedModeId(*p, 0xffffffff), 0x3fffffffu);
 }
 
 // IOGraphics treats an ID with bit 30 as an alias and doesn't call the driver (issue #28).
