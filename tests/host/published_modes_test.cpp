@@ -514,6 +514,14 @@ TEST(ground_truth_published_modes)
     for (const ModeVariant v : {ModeVariant::Fixed, ModeVariant::Vrr, ModeVariant::Hdr10, ModeVariant::VrrHdr10})
         CHECK(find(*p, 1440, 240, v) != nullptr);
     CHECK_EQ(p->modes[p->preferredIndex].refreshMilliHz, 239970u);
+    // With the 60 Hz floor of the product, modes within 10 Hz of it no longer vary.
+    PublishPolicy sixty = displayPort();
+    sixty.vrrFloorHz = 60;
+    p = publish(*info, sixty);
+    checkConsistent(*p);
+    CHECK_EQ(count(*p, ModeVariant::Vrr), 3); // 1440p240, 1080p120, 1280x1024@75
+    CHECK_EQ(count(*p, ModeVariant::VrrHdr10), 3);
+    CHECK(find(*p, 1440, 240, ModeVariant::Vrr) && find(*p, 1080, 120, ModeVariant::Vrr) && find(*p, 1024, 75, ModeVariant::Vrr));
 
     CHECK(parseEdid(tmds.data(), tmds.size(), 0, info.get()) == EdidError::None);
     p = publish(*info, hdmi(*info));
