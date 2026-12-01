@@ -1,56 +1,47 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-11-27 by the Project Lead (claude-opus-5-5 / high).
+Updated: 2026-12-01 ~14:35 by the Project Lead (claude-opus-5-5 / xhigh). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
-## Phase
-Research, M1.0. RB-0004a (issue #1) is merged (PR #6, squash c63e4ee). The repo is now ownback/Ryzentosh-GPU: one driver, RyzentoshGPU.kext, for the RX 7900 XTX and the Raphael iGPU (rename/scope PR for issue #10).
+## Now
+Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet. Orchestrator deadlines today: ADR status by 16:15, stop at 16:30 with everything pushed; a reboot around 17:00 is likely.
 
-## Done: RB-0004a, all seven questions
-Findings are in `docs/LLMs/re/RB-0004a-metal-loading-chain.md`. The kernel half used KDK 25G241 (`/Library/Developer/KDKs/KDK_26.7.1_25G241.kdk`), whose kernel and kexts match the running build by LC_UUID.
+| Item | Where | State (2026-12-01) |
+|---|---|---|
+| EDID/CTA/DisplayID parser, mode list, link planner, host tests (#17) | PR #18, squash 2d3cb13 on main | **merged 2026-12-01**; #17 closed. Branch `feat/17-edid-mode-list` may be deleted: all four children are retargeted |
+| RB-0006 display ground truth (#15), RB-0007 25G241 facts (#16) | `docs/LLMs/re/` | done; two rounds of review findings applied. RB-0007 §4 (auxiliary KC timing, six boots) and §6 (live known-good topology) are new |
+| ADR-0001 display driver (#16), RB-0004c/d, RB-0008, FairPlay checklist | PR #19 (docs, draft), branch `research/m1-display-adr` | Fable: "**ready for 64a6fde**" = fit to be shown to the owner as "Decision 1 is not ready for a decision" (five passes). After it: the reviewer's five optional additions and a merge of main (9a0120f, not reviewed as a whole; its merge commit has no co-author line). Status sent to the Orchestrator 13:35. **#19 stays draft today: the owner sees it first** (Orchestrator) |
+| PR #24 (#20) VRR/HDR10 variants, Apple timing structures, follow-ups of #18 | squash d0f3689 on main | **merged 2026-12-01**; #20 closed. `feat/20-timing-twins` may be deleted. Its mode IDs had a real defect (#28), fixed in #26 |
+| PR #26 (#21, #28) FRL rate selection; mode IDs below IOGraphics' alias bit | squash fb5bcec on main | **merged 2026-12-01**; #21, #28 closed. Open from it: #29 (FRL rules no test pins), #30 (user-space handling of mode IDs, first-framebuffer checklist) |
+| PR #25 (#22) HDR metadata packets | squash 16ba8d1 on main | **merged 2026-12-01**; #22 closed. `feat/22-hdr-metadata` may be deleted. Open contract: #31 |
+| PR #27 (part of #23) VBIOS path parser, tests, #25's follow-ups | `feat/23-vbios`, base main, head 1ac1170 | Fable "**ready for head 1ac1170**", its three conditions met (CI green, text corrected, build-name string accepted by the Orchestrator); out of draft, **handed over for the merge 14:32**. Don't push. Must not close #23. Follow-ups and named assumptions: #32. `ground_truth_vbios` passed at 0e32210; a re-run needs a new OK |
+| Bridge task 0006 (HDMI HDR@240 4:2:2, measured bpc, GravityMark repeats) | control plane `tools/bridge/inbox/0006` | drafted by this Lead; the owner decides when |
 
-| Q | State |
-|---|---|
-| 1 Discovery | Verified: Metal matching, the trusted-bundle resolver, every consumer of it, the live registry, and the kernel class chain (`IOGPU` and `IOGraphicsAccelerator2` both derive from `IOAccelerator`). |
-| 2 Gates | Verified, including AMFI's library-validation rule order, the failure outcomes, amfid's `DisableLibraryValidation` (needs csr 0x10), the `amfi` boot-arg bits, and the WebKit GPU sandbox. |
-| 3 Inventory | Verified live. `CS_REQUIRE_LV` comes from the CodeDirectory `library-validation` flag of exactly six processes. |
-| 4 Seams | Answered. No AMFI-intact seam for third-party code. The x86 paravirt guest kext is IOAcceleratorFamily2-based (PCI 0xEEEE106B). |
-| 5 AMFIPass / VermilionTrust | Hook slots verified against the KDK (+0x120, +0x200). AMFIPass is described at behaviour level only (its binary is on the ESP). |
-| 6 No-Metal | Static path verified; the 2026-11-20 software-compositor session observed. T-0002 covers the rest. |
-| 7 Poster crash | Verified: `newIndirectArgumentEncoderWithLayout:` is the only abort stub in Metal's IOAccel base classes. T-0001. |
+## Facts that change the plan
+- [V] IOGraphicsFamily and IOAcceleratorFamily2 are in the **system** KC; OpenCore injects against the **boot** KC only. So a kext in `EFI/OC/Kexts` can't be an IOFramebuffer/IOAccelerator subclass by normal linking. Options (b) auxiliary KC, matched by score with the gate in the personality, and (c) split (EFI core + auxiliary-KC adapter) remain; (a) is withdrawn. Whether (b) beats IONDRV on the installed kernel is open (Q7). **No option is ready** (ADR-0001 Decision 1); EFI-END-STATE is provisional.
+- [V] The live known-good shows two parts of (c): an EFI class holds the dGPU's IOFramebuffer category while NVRAM `phxfb-squat` is set, and its framebuffer comes from the auxiliary KC. Recovery/Safe Mode through it are probably dark today already [I]. **Reset NVRAM is not a way back and must not be recommended** (daemon log [V] and Vermilion's rule [O]: only Linux can set the variable again). Don't try Safe Mode through it. A change to the auxiliary KC can take the known-good's picture with it.
+- [V] macOS shows VRR when a mode has `verticalBlankingExtension > 0` and the timing range has `kIORangeSupportsVRR` (DisplayPort EDID, continuous frequency); shows HDR when a different-ID HDR10 twin of the mode exists; HDMI VRR/FRL are off in CoreDisplay by default (what `enableHDMIFRL` gates is open).
+- HDMI HDR at 1440p@240 is black on the owner's setup (RB-0006); not offered by default in the ADR.
 
-Recommendation: A survives for research/alpha only (three relaxation mechanisms). B and C survive pending RB-0004c and RB-0004b. D is dead for parity. E has no DriverKit family. One boot experiment, X1 (known-good minus VermilionTrust and AMFIPass), confirms the AMFI-intact baseline and doubles as the RB-0004d FairPlay baseline. No additional Linux captures are needed.
+## In flight (delegated Fable reviews, claude-fable-5-2 / high; they wake the Lead)
+- (ADR-0001: none running, done.)
+- none.
+If a child hit the usage limit, read it with `task_status`; it may resume by itself, otherwise start a new one with the same brief.
 
-Also done:
-- TESTPLAN T-0001 to T-0003 (T-0001 now names the exact override).
-- The Metal plugin contract in INTERFACES.md.
-- RE helpers in `tools/re/`, now including `kext_superclass.py` and `dsc_fix_copy.py`.
-
-## In flight
-- Issue #10, PR #11 (`docs/10-rename-scope`): the rename/scope docs.
-- Issue #12, PR #13 (`research/12-bc-gate`, stacked on #11): the B/C gate check, in `docs/LLMs/re/RB-0004bc-gate.md`.
-  - B for Navi 31: dead (no gfx11 path; 64% of GFX10 opcodes are renumbered or removed on GFX11, so it needs a recompiler).
-  - B for the Raphael iGPU: proceed to the full RB-0004c.
-  - C: technically possible with AMFI intact (our kext publishes an `IOAccelerator` service naming Apple's guest bundle, with no fake PCI ID). But it is rejected on cost (a full Metal implementation plus an AIR compiler as the "host") and on parity (apps likely see "Paravirtual device").
-  - Consequence: no AMFI-intact dGPU Metal path survives parity and a sane cost on 25G241. The owner chooses among the options in the findings file (ADR-0004, ADR-0005).
-  - The Fable review requested changes; all of them are applied. The report to the Orchestrator is the next step.
-
-## Next step (exact; the Orchestrator approved the M1.0 plan, run sequentially)
-1. **Combined B/C gate check (#12, PR #13):** done and reviewed. Wait for the Orchestrator and owner decision on the options.
-   - RB-0004c gate (#3): the ISA targets of the shader compilers in Apple's AMD bundles, including whether Apple's bundles could serve the RDNA2 Raphael iGPU (gfx1036).
-   - RB-0004b gate (#2): whether AppleParavirtGPU refuses bare metal (VMM checks), and the size of the guest protocol.
-2. Only after the Orchestrator confirms: the display-driver ADR.
-3. The X1 boot (RB-0004a): send the Orchestrator the exact EFI candidate spec when needed. It is batched with other EFI work, and the owner does an F8 boot.
-4. Later (M4 / RB-0003g, #5): Continuity Camera fails because VideoToolbox reports no H.264 hardware decode (from WIRELESS RB-W1).
-
-## REA
-- No target is open (checked 2026-11-27 before the reboot).
-- The session's 34 evidence records are exported to `.private/rb-0004a/rea/rb-0004a-kernel-evidence.json`, which git ignores. It is for local reference only and must never be committed, because it contains decompiled output.
-- Raw observations are in `.private/rb-0004a/obs/`; the kernel tool outputs are in `obs/kernel/`.
-- Thinned KDK binaries and the shared-cache extraction are disposable; re-create them as in step 1.
+## Next step (exact)
+1. ADR-0001: wait for the owner (17:00 list: optional Recovery look, allow a test installation, VRR floor, HDMI HDR@240, firmware source). Before #19 merges its head needs a check as a whole.
+2. #27: check that it was merged at 1ac1170 and that main's CI is green. **Rule (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the merge request.** Privacy rule as clarified 2026-12-01: no image bytes, table checksums or unit identity; a VBIOS build name is fine.
+3. After #27: #19 needs a check of its head as a whole, then the owner's look, then the merge. Follow-up issues: #29 (FRL tests), #30 (mode IDs in user space), #31 (HDR metadata contract), #32 (VBIOS assumptions and tests).
+4. FairPlay Step 0 (owner checklist): needs the owner. Reading anything under `.private` again needs a new OK.
+5. Owner decisions that don't depend on Decision 1: VRR floor (48, 60, or EDID copy), HDMI HDR@240 off by default, firmware source. Asked of the owner: an optional look at Recovery via the known-good (Q1; no Safe Mode, no Reset NVRAM), a separate macOS installation for tests (Q6).
+6. For the next bridge task: a read-only IP-discovery capture for #23 (not asked for yet).
 
 ## Blockers
-None.
+- Anything that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` waits for Decision 1 and Q6. The known-good is a "squat boot" and its picture depends on the auxiliary KC (RB-0007 §6). Its daemon also runs in candidate boots on that installation and its pre-start hook looks for staged files on every EFI partition (ADR Decision 6); today's candidates keep VermilionBoot and nothing is staged (Orchestrator, read-only check 2026-12-01).
+- No feature PRs beyond #24 to #27 today (Orchestrator).
 
-## Corrections for the control plane (reported to the Root Orchestrator)
-- The MercuryPosterExtension crashes are iOS Simulator processes (`MTLSimDriver`), not a dGPU problem.
-- On the first 2026-11-27 boot, one shared-cache page (in `AppleSystemInfo`) was patched in memory, so `dsc_extractor` refused the live cache. After the reboot, no page mismatched.
+## Rules for resuming
+- No kext build, load, ESP write or reboot without the Orchestrator. EDID bytes and serials never enter the repo. The captures in `logs-local/bridge/0005` are read-only and private.
+- Clean-room: amdgpu driver logic is study-only; RedNavi (BSD-3-Clause) may be copied with attribution; Vermilion findings are study-only facts.
+
+## Earlier results (merged)
+RB-0004a (PR #6), RB-0004b/c gate (PR #13), rename (PR #11), one-repo-one-kext docs (PR #14). RE helpers are in `tools/re/`.
