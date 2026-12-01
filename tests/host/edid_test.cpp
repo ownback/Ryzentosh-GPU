@@ -562,7 +562,7 @@ TEST(mutation_fuzz)
         publish.msaTimingParIgnored = random() % 2 != 0;
         publish.vrrFloorHz = static_cast<uint16_t>(random() % 100);
         publish.hdmiHdrMaxHz = 120;
-        publish.dp = {DpRate::Hbr3, 4, true, true, 0x0f, 340, 2560, 12};
+        publish.dp = {DpRate::Hbr3, 4, true, true, 0x3b, 340, 2560, 12};
         publish.hdmi = hdmiSink(*info);
         buildPublishedModes(*info, *list, publish, published.get());
         CHECK(published->count <= kMaxPublishedModes);

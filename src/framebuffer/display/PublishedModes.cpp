@@ -40,9 +40,7 @@ LinkInfo linkFor(const PublishPolicy &policy, const Timing &timing, uint8_t bits
         return {plan.ok, plan.dsc, plan.dscBppX16, plan.dscSlices};
     }
     const HdmiLinkPlan plan = planHdmiLink(policy.hdmi, timing, bits);
-    // FRL has no rate selection yet, so a timing that needs it is not offered. Scrambling is set up through SCDC.
-    const bool ok = plan.mode == HdmiMode::Tmds || (plan.mode == HdmiMode::TmdsScrambled && policy.hdmi.scdc);
-    return {ok, false, 0, 0};
+    return {plan.ok, false, 0, 0};
 }
 
 void put(PublishedModes *out, const Timing &timing, uint32_t refreshMilliHz, ModeVariant variant, uint8_t bits,

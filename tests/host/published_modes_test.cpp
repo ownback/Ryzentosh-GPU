@@ -20,7 +20,7 @@ using namespace rgpu;
 
 namespace {
 
-constexpr DpSink kSink = {DpRate::Hbr3, 4, true, true, 0x0f, 340, 2560, 12};
+constexpr DpSink kSink = {DpRate::Hbr3, 4, true, true, 0x3b, 340, 2560, 12};
 
 std::unique_ptr<DisplayInfo> parse(const synthetic::Bytes &b)
 {
