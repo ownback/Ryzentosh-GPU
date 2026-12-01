@@ -48,6 +48,8 @@ kmutil inspect -B /System/Library/KernelCollections/SystemKernelExtensions.kc --
 
 [V] **The firmware framebuffer competes for the same slot.** `IONDRVFramebuffer` matches `IOPCIDevice` by name `display` (score 20000) and by PCI class 0x03000000 (score 0), category `IOFramebuffer`. Its `probe` returns "no" when the provider has the property **`AAPL,iokit-ignore-ndrv`** (IONDRVSupport +0xb70..0xb95). The AMD wrangler wins the category by score, so a Mac with an AMD GPU never runs IONDRV on that device.
 
+**HDR metadata can come from macOS.** [V] The SDK defines `kIOFBHDRMetaDataAttribute` (`'hdrm'`) and `IOFBHDRMetaDataV1` (primaries, white, luminance, light level average before maximum). Apple's AMD driver handles it in `AMDRadeonX6000_AmdRadeonFramebuffer::setAttribute` (KDK 25G241, 0x376b1). Who calls it on 25G241 and when is open (issue #31).
+
 **Mode IDs a driver may use: 1..0x3fffffff.** [V] 0 is "current", bit 30 (`kIODisplayModeIDAliasBase`) marks an alias, 0x80000000 and up are Apple's. `IOFramebuffer::doSetDisplayMode` returns success for an ID with bit 30 **without calling the driver's `setDisplayMode`** (Apple open source IOGraphics @ 76285384ff0c, `IOFramebuffer.cpp:10931-10945`, `IOGraphicsTypesPrivate.h:30-32`; the same bit test in KDK 25G241 at 0x1d8f5, mask 0xbfffffff at 0x1da82). Found through issue #28. How user space treats IDs in the range isn't checked.
 
 Live check [V]: on this machine `PhxFBSquatter` (from VermilionBoot) holds the category on `VGA@0`, and `PhxAMDFB` (from the auxiliary KC kext `VermilionAccel`, provider class `PhxDisplay`, category IOFramebuffer, score 1000) is the IOFramebuffer. IONDRVSupport is loaded but has no instance there.

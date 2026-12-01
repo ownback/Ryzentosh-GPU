@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-01 ~13:45 by the Project Lead (claude-opus-5-5 / xhigh). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-01 ~14:00 by the Project Lead (claude-opus-5-5 / xhigh). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet. Orchestrator deadlines today: ADR status by 16:15, stop at 16:30 with everything pushed; a reboot around 17:00 is likely.
@@ -11,8 +11,8 @@ Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet
 | RB-0006 display ground truth (#15), RB-0007 25G241 facts (#16) | `docs/LLMs/re/` | done; two rounds of review findings applied. RB-0007 §4 (auxiliary KC timing, six boots) and §6 (live known-good topology) are new |
 | ADR-0001 display driver (#16), RB-0004c/d, RB-0008, FairPlay checklist | PR #19 (docs, draft), branch `research/m1-display-adr` | Fable: "**ready for 64a6fde**" = fit to be shown to the owner as "Decision 1 is not ready for a decision" (five passes). After it: the reviewer's five optional additions and a merge of main (9a0120f, not reviewed as a whole; its merge commit has no co-author line). Status sent to the Orchestrator 13:35. **#19 stays draft today: the owner sees it first** (Orchestrator) |
 | PR #24 (#20) VRR/HDR10 variants, Apple timing structures, follow-ups of #18 | squash d0f3689 on main | **merged 2026-12-01**; #20 closed. `feat/20-timing-twins` may be deleted. Its mode IDs had a real defect (#28), fixed in #26 |
-| PR #26 (#21, #28) FRL rate selection; mode IDs below IOGraphics' alias bit; findings of #24's check | `feat/21-frl-rate`, base main, head 1c5d69c | 77 tests, 37 targeted mutations killed without captures, `make show` MATCH. **Fable check of exactly this head running**, CI running. Don't push. Draft until "ready" |
-| PR #25 (#22) HDR metadata packets | `feat/22-hdr-metadata`, base main, head 2f01833 | same tree as c60221a in one commit; 55 tests. After #26: rebase, Fable check |
+| PR #26 (#21, #28) FRL rate selection; mode IDs below IOGraphics' alias bit | squash fb5bcec on main | **merged 2026-12-01**; #21, #28 closed. Open from it: #29 (FRL rules no test pins), #30 (user-space handling of mode IDs, first-framebuffer checklist) |
+| PR #25 (#22) HDR metadata packets | `feat/22-hdr-metadata`, base main, head d054cfc | 83 tests; 34 mutations, 33 killed, 1 equivalent. **Fable check of exactly this head running.** Don't push. Draft until "ready". Open contract: #31 (`kIOFBHDRMetaDataAttribute`) |
 | PR #27 (part of #23) VBIOS path parser | `feat/23-vbios`, base main, head 0e32210 | same tree as 0b32abc in one commit; 58 tests. `ground_truth_vbios` re-run once at this head with the Orchestrator's OK: passes (that permission is used up). **CI has not run on this head** (no run was triggered by the force-push/retarget); check that it runs on the next rebase. After #25: rebase, Fable check |
 | Bridge task 0006 (HDMI HDR@240 4:2:2, measured bpc, GravityMark repeats) | control plane `tools/bridge/inbox/0006` | drafted by this Lead; the owner decides when |
 
@@ -24,13 +24,13 @@ Research + first host code (M1.0/M1.2). Nothing is built or loaded as a kext yet
 
 ## In flight (delegated Fable reviews, claude-fable-5-2 / high; they wake the Lead)
 - (ADR-0001: none running, done.)
-- #26 at 1c5d69c: task id ends in `3d409f5e-45b5-49fa-b05b-129f568790bf`.
+- #25 at d054cfc (title "Fable check of #25 at d054cfc").
 If a child hit the usage limit, read it with `task_status`; it may resume by itself, otherwise start a new one with the same brief.
 
 ## Next step (exact)
 1. ADR-0001: wait for the owner (17:00 list: optional Recovery look, allow a test installation, VRR floor, HDMI HDR@240, firmware source). Before #19 merges its head needs a check as a whole.
-2. #26: when "ready for head 1c5d69c" and CI is green, paste the paragraph into the PR, `gh pr ready 26`, send the Orchestrator head + squash message (closes #21 and #28). It merges with `--match-head-commit`.
-3. Then #25, #27, one at a time, each only after the one before is merged: `git rebase --onto origin/main 2d3cb13 <branch>` (both are one commit on 2d3cb13), base is main already. Conflicts expected in CHANGELOG, PROVENANCE, maybe Makefile. Rebuild and run all tests after each (git doesn't see semantic conflicts: #26 broke that way once). Each needs its own Fable "ready" on its final head.
+2. #25: when "ready for head d054cfc" and CI is green, paste the paragraph into the PR, `gh pr ready 25`, send the Orchestrator head + squash message (closes #22). **New rule (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the merge request.**
+3. Then #27, only after #25 is merged: `git rebase --onto origin/main 2d3cb13 feat/23-vbios` (one commit on 2d3cb13), base is main already. Conflicts expected in CHANGELOG, PROVENANCE, Makefile (union; the Makefile needs every `src/framebuffer/*` folder). Rebuild and run all tests (git doesn't see semantic conflicts). Run mutations without the captures before the check. Needs its own Fable "ready" on its final head, and a CI run (it has none on 0e32210).
 4. FairPlay Step 0 (owner checklist): needs the owner. Reading anything under `.private` again needs a new OK.
 5. Owner decisions that don't depend on Decision 1: VRR floor (48, 60, or EDID copy), HDMI HDR@240 off by default, firmware source. Asked of the owner: an optional look at Recovery via the known-good (Q1; no Safe Mode, no Reset NVRAM), a separate macOS installation for tests (Q6).
 6. For the next bridge task: a read-only IP-discovery capture for #23 (not asked for yet).
