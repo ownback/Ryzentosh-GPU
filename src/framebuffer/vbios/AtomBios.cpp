@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026 ownback and the Ryzentosh contributors.
 //
-// Table layouts: Linux drivers/gpu/drm/amd/include/atomfirmware.h (MIT header), studied for the layouts; see
-// PROVENANCE.md.
+// Table layouts: Linux drivers/gpu/drm/amd/include/atomfirmware.h, and include/atombios.h for VFCT (MIT headers), studied
+// for the layouts; see PROVENANCE.md.
 
 #include "AtomBios.h"
 
@@ -41,8 +41,8 @@ Table readTable(const View &v, size_t offset)
         return t;
     t.offset = offset;
     t.size = size;
-    t.formatRevision = v.u8(offset + 2);
-    t.contentRevision = v.u8(offset + 3);
+    t.formatRevision = v.u8(offset + 2) & 0x3f; // only the low six bits count, as in Linux and Apple's driver
+    t.contentRevision = v.u8(offset + 3) & 0x3f;
     return t;
 }
 
@@ -59,7 +59,7 @@ VbiosConnector connectorFor(uint8_t id)
 {
     switch (id) {
     case 0x01: case 0x02: case 0x03: case 0x04: return VbiosConnector::Dvi;
-    case 0x0c: case 0x0d: return VbiosConnector::HdmiA;
+    case 0x0c: return VbiosConnector::HdmiA; // 0x0d (HDMI type B) was never used, and Linux doesn't know it either
     case 0x13: return VbiosConnector::DisplayPort;
     case 0x14: return VbiosConnector::Edp;
     case 0x17: return VbiosConnector::UsbC;
@@ -90,13 +90,15 @@ uint8_t transmitterFor(uint16_t encoder)
 // Which records a list may carry: a display (connector) list and an encoder list have different ones.
 enum class RecordList : uint8_t { Display, Encoder };
 
-// The first record of each type counts, as in Linux. Absent fields stay 0.
+// The first usable record of each type counts, as in Linux's DC. A record shorter than its structure in atomfirmware.h
+// isn't usable. Absent fields stay 0.
 struct SeenRecords {
     bool ddc, hpd, connectorCaps, speed, encoderCaps;
 };
 
 // Object records: type and size, then the body. The list ends at a 0xff type, or at the end of the table.
-void readRecords(const View &v, const Table &t, size_t offset, RecordList list, SeenRecords *seen, VbiosPath *path)
+void readRecords(const View &v, const Table &t, size_t offset, RecordList list, const VbiosInfo &info, SeenRecords *seen,
+                 VbiosPath *path)
 {
     if (offset == 0 || offset >= t.size)
         return;
@@ -112,8 +114,8 @@ void readRecords(const View &v, const Table &t, size_t offset, RecordList list, 
                 seen->encoderCaps = true;
                 path->encoderCaps = v.u32(body);
             }
-        } else if (type == 1 && length >= 1 && !seen->ddc) {
-            seen->ddc = true;
+        } else if (type == 1 && length >= 2 && !seen->ddc && findVbiosGpio(info, v.u8(body)) != nullptr) {
+            seen->ddc = true; // an id without a GPIO entry names no line
             path->ddcRawId = v.u8(body);
             path->hasDdc = (path->ddcRawId & 0x80) != 0; // only then the id names an I2C pin pair (I2C_HW_CAP)
             path->ddcLine = path->ddcRawId & 0x0f;
@@ -122,10 +124,13 @@ void readRecords(const View &v, const Table &t, size_t offset, RecordList list, 
             path->hasHpd = true;
             path->hpdPinId = v.u8(body);
             path->hpdPinState = v.u8(body + 1);
-        } else if (type == 3 && length >= 2 && !seen->connectorCaps) {
+        } else if (t.contentRevision == 5 && type == 3 && length >= 2 && !seen->connectorCaps) {
             seen->connectorCaps = true;
             path->connectorCaps = v.u16(body);
-        } else if (type == 4 && length >= 4 && !seen->speed) {
+        } else if (t.contentRevision == 4 && type == 23 && length >= 4 && !seen->connectorCaps) {
+            seen->connectorCaps = true;
+            path->connectorCaps = v.u32(body);
+        } else if (type == 4 && length >= 6 && !seen->speed) {
             seen->speed = true;
             path->maxSpeedMHz = v.u32(body);
         }
@@ -147,8 +152,9 @@ VbiosError readPaths(const View &v, const Table &t, VbiosInfo *out)
     for (size_t i = 0; i < count && out->pathCount < kMaxVbiosPaths; i++) {
         const size_t p = t.offset + kPathsAt + i * kPathSize;
         const uint16_t object = v.u16(p), encoder = v.u16(p + 4), tag = v.u16(p + 12);
-        // The two revisions agree on these; a path without a device tag isn't wired up.
-        if (objectType(object) != kTypeConnector || tag == 0)
+        // The two revisions agree on these. A path without an encoder is no display path, and one without a device tag
+        // isn't wired up: Apple's AmdAtomObjectInfo_V1_4 counts by the former and refuses the latter.
+        if (objectType(object) != kTypeConnector || encoder == 0 || tag == 0)
             continue;
         VbiosPath &path = out->paths[out->pathCount];
         path = VbiosPath{};
@@ -157,9 +163,9 @@ VbiosError readPaths(const View &v, const Table &t, VbiosInfo *out)
         path.transmitter = transmitterFor(encoder);
         path.deviceTag = tag;
         SeenRecords seen{};
-        readRecords(v, t, v.u16(p + 2), RecordList::Display, &seen, &path);
+        readRecords(v, t, v.u16(p + 2), RecordList::Display, *out, &seen, &path);
         if (t.contentRevision == 4) // the encoder's own records; revision 5 has none
-            readRecords(v, t, v.u16(p + 8), RecordList::Encoder, &seen, &path);
+            readRecords(v, t, v.u16(p + 8), RecordList::Encoder, *out, &seen, &path);
         out->pathCount++;
     }
     return VbiosError::None;
@@ -213,7 +219,7 @@ VbiosError parseInto(const uint8_t *image, size_t length, VbiosInfo *out)
         return VbiosError::TooShort;
     if (image[0] != 0x55 || image[1] != 0xaa)
         return VbiosError::BadSignature;
-    const size_t size = static_cast<size_t>(image[2]) * 512;
+    const size_t size = static_cast<size_t>(image[2]) * 512; // the image's own size is the bound, as in Apple's driver
     if (size < 0x80 || size > length)
         return VbiosError::TooShort;
     uint8_t sum = 0;

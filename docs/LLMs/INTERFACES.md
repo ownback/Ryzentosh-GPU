@@ -63,3 +63,38 @@ Consumed by the boot reporter and the Lead, nothing in macOS reads it.
 - **Lifecycle rule for every later rung:** IOPCIFamily marks the nub for a hardware reset when a *terminated* client
   detaches, and resets it at the next matching pass if the nub has no client then (KDK `IOPCIDevice::detachFromChild`,
   `getResources`). A failed probe is harmless; terminating or unloading a class of ours on the GPU nub is not.
+
+## Firmware tables: the video BIOS through ACPI `VFCT`
+
+Consumed by `src/framebuffer/vbios/`. Apple's code: KDK 25G241, x86_64. The installed kexts have the same LC_UUIDs (AppleACPIPlatform 3426DAF3…, IOACPIFamily 84EBB8FA…, AMDRadeonX6000Framebuffer C3FA8B38…, read from the running kernel and the kernel collections). "Live" is this machine on 25G241, 2026-12-02, read-only.
+
+### Getting the table
+- [V] `IOACPIPlatformDevice::getACPITableData(const char *, UInt32)` (IOACPIFamily 0x100e) forwards to the platform expert; `AppleACPIPlatformExpert::getACPITableData` (AppleACPIPlatform 0x5cda) returns null unless the name has four characters, then looks up `name` for instance 0 and `name-N` for instance N (formats `%4.4s`, `%4.4s-%d`) in the dictionary at this+0x150 and casts to OSData.
+- [V] **Ownership: the result isn't retained for the caller** (`OSDictionary::getObject`, `safeMetaCast`, no retain). The caller retains it while it uses pointers into it.
+- [V] The OSData is `OSData::withBytesNoCopy` over ACPICA's mapping (`publishACPITables`, 0x1140: `AcpiGetTableByIndex`, then 0x1301). In this binary the dictionary is stored once (0x125a) and only `publishACPITables` adds to it; `setACPITableData` (0x5db6) is a stub that returns 0. So the bytes stay valid after `start` [I: no unmapping was looked for in ACPICA].
+- [V live] The dictionary has one `VFCT` entry (so instance 0), and its length field equals its data length. User space sees the dictionary only when it asks for "ACPI Tables" by name (`copyProperty(const char *)`, 0x2084); it isn't in the property list that `ioreg -l` prints.
+- Not done: calling `getACPITableData` from a kext. The call reads the dictionary that was read live, so a null result would be a surprise.
+
+### What the table says on this machine
+- [V live] In this boot there is one image: `1002:744c`, bus 3, device 0, function 0, followed by an empty entry. macOS reports the RX 7900 XTX at 3:0:0 (`pcidebug`), so the `VfctAddress` match works for it, bus included. Its size byte times 512 equals `ImageLength`, and its bytes sum to 0.
+- [V live] **In this boot the iGPU (`1002:164e`) has no entry, and no such PCI function is in the IORegistry.** This is a fact about this boot. An earlier dump had both images (RB-0008, #19). Not known: whether a present iGPU always has an entry (for example when the firmware's GOP didn't start it), and whether its address matches.
+- **A device without an entry is a normal result.** `findVfctImage` returns false; the caller must not attach display paths from another source by guessing. What a fallback should be is open (#32). Apple's driver has one: `AMDRadeonX6000_AmdBiosParserHelper` takes the image handed to it, then the provider's `ATY,bin_image` property (`readEfiAtomBiosImage`, 0x17476), then the PCI expansion ROM (`readPciAtomBiosImage`, 0x17582, config offset 0x30), and copies it into its own 64 KiB buffer [V]. It doesn't use VFCT [V: the signature doesn't occur in the binary]. On this machine `ioreg -l` prints no `ATY,bin_image` [V live].
+
+### Which images and paths count
+| Rule | Apple's driver [V] | Linux 9437ee8 [V] | Here |
+|---|---|---|---|
+| Image bound | the image's size byte times 512 (`validateAtomBiosImage` 0x17350; `AmdAtomFwHelper`, 0x54890). It also refuses a size byte of 0 or above 0x80 | `ImageLength` | the size byte, and refused when it exceeds `ImageLength` |
+| Byte sum | must be 0 (0x17385 to 0x17399) | not looked at | reported (`checksumOk`), not enforced: the iGPU's image isn't known to sum to 0 (#32) |
+| A path counts | display object and encoder object non-zero (DC, 0x175788 and 0x1757bb; `AmdAtomObjectInfo_V1_4`, 0x57ef0). `populateConnectorEntry` (0x57cc0) then fails on device tag 0, and without an I2C record, an HPD record, a known encoder or a known connector | display and encoder object non-zero; the device tag isn't required | connector object, encoder object and device tag; missing records are reported |
+| I2C record | 4 bytes or more (DC 0x1759b8, `AmdAtomObjectInfo_V1_4` 0x57e33); DC also needs a GPIO entry whose id byte is equal (call at 0x1759c5, compare at 0x1769ef) | the same two | the same two |
+| HPD record | 4 bytes or more (0x57e1c) | the same | the same |
+| Encoder caps record (type 20) | 6 bytes or more (0x57e7e) | the same | the same |
+| Connector caps, table 1.4 | record type 23, 6 bytes or more (DC 0x1767d6, 0x1767db) | type 23, 32 bits; type 3, 16 bits, for 1.5 | as Linux |
+| Speed record | not in this driver | 8 bytes or more | 8 bytes or more |
+| Repeated records | DC takes the first usable one, `AmdAtomObjectInfo_V1_4` the last | the first usable one | the first usable one |
+| Revisions | six bits (0x54a34, 0x54a3d) | six bits | six bits |
+
+### Lines, pins and transmitters
+- [V live, dGPU image] The GPIO entries of DDC lines 0, 2, 3 and 4 name register indexes 0x5d91, 0x5d99, 0x5d9d and 0x5da1. Less the segment base 0x34c0 that is 0x28d1, 0x28d9, 0x28dd and 0x28e1 = `DC_GPIO_DDC1_A`, `DDC3_A`, `DDC4_A`, `DDC5_A` of DCN 3.2 (`dcn_3_2_0_offset.h`). **So line N is DDC N+1.** The base is from other chips' headers, where it is the same [I]; the four differences alone already give the order.
+- [V Linux] The AUX engine is the DDC line's index (`link_ddc.c`, `engines[ddc_pin->pin_data->en]`), and `DC_GPIO_HPD_A`'s bits name the HPD unit (`hw_translate_dcn32.c`), which agrees with RB-0008's bits for pins 1, 3, 4 and 5.
+- Open until hardware: that these units answer (rung 1: read the HPD status with and without a cable; one AUX read of DPCD 0 on the connected line). The iGPU's mapping (its image isn't in this boot's table).

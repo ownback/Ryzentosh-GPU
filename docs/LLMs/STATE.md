@@ -37,10 +37,10 @@ first (the USB stick must be attached); the daemon's pre-start hook runs staged 
 
 ## Follow-up issues (this Lead, from 2026-12-01 late, in this order)
 ### #29 FRL tests and hardening
-PR on `fix/29-frl-tests`: every rule named in the issue and the ones its Fable check found next to them have a test that fails on its mutation; the blanking-time rule decides for narrow lines, so it stays; both roundings of the blanking are intended (conservative, as in Linux).
+Merged: PR #33, squash fca43ef. Every rule named in the issue and the ones its Fable check found next to them have a test; TMDS character rates are rounded up.
 
 ### #32 VBIOS assumptions and tests
-Next.
+PR on `fix/32-vbios-checks`: the tests, the differences decided from Apple's driver and Linux, PROVENANCE. INTERFACES "Firmware tables" has what was settled from the KDK and live. Left open in the issue: the fallback for a GPU without a VFCT entry, the iGPU's address, byte sum and mapping, the hardware side of lines and pins.
 
 ### #30 mode IDs in user space
 After #32 (read-only RE).
