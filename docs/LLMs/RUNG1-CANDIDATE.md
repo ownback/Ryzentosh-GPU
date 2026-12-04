@@ -140,3 +140,33 @@ evidence into the PR. A wrong path table is a parser finding (#23/#32), a missin
 
 The Orchestrator sends the Lead the boot report path, the ioreg dump of the object (`ioreg -l -w0 -r -c
 RyzentoshGPUIdentify`), the log lines above if any, and the phxboot log section of that boot. The Lead records the result in TESTPLAN T-0010 and STATE.
+
+## Result (boot of 2026-12-04 22:44:22): passed
+
+Staged by the Orchestrator as Ryzentosh-EFI PR #24 (the C′ tree plus the entry above, ESP kext `9a780c96…`), booted from
+internal, rolled back to C′ right after (the internal tree re-hashed equal to C′'s). Evidence: the Orchestrator's ioreg
+dump of the object (`ioreg -a -l -r -c RyzentoshGPUIdentify`, kept in the control plane's `logs-local/rung1a/`, not in
+git), the boot report of that boot, `/var/log/phxboot.log`, and the Lead's read-only `ioreg` of the GPU nub in the same
+running boot.
+
+| | Criterion | Seen [V] | |
+|---|---|---|---|
+| P1 | no panic, usual desktop, phxboot `SUCCESS`, report without flags, from internal | SMC cause 5, no panic, no crash report; 2560×1440 at 240 Hz, Metal 3; phxboot `squat boot … 1`, `SUCCESS at 22:46:46`, `phxfb-squat re-armed`; `/var/db/phxboot.fails` all 0, `last=full`; boot report `booted_from: internal`, no flags; two WindowServer PIDs in the log, as in a known-good boot (the daemon's one restart) | pass |
+| P2 | object, `Status` ok | `RyzentoshGPUIdentify` under `VGA@0` (3:0:0), `!registered`, `IOMatchedAtBoot`, `Gate` `-rgpuidentify`, `Status` `ok` | pass |
+| P3 | PCI identity and five BARs | bus 3, device 0, function 0; 1002:744c, revision 0xc8, subsystem 1eae:7901, class 0x030000; BARs 0x10 0xC80000000/1 GiB prefetchable, 0x18 0xCC0000000/256 MiB prefetchable, 0x20 I/O 0x1000/0x100, 0x24 0xDFB00000/1 MiB, 0x30 0xDFC00000/128 KiB | pass |
+| P4 | `Console` present | 2560×1440, depth 32, row bytes 10240 (no padding), 14,745,600 bytes, `Display` 1 (`GRAPHICS_MODE`); in BAR 0x10. `Base` 0xC80000001 and `Offset` 1: **bit 0 is the kernel's "physical address" flag**, not part of the address, so the framebuffer starts at offset 0 of BAR0 (#39) | pass, with a finding |
+| P5 | VFCT ok, four paths, three clocks | `VFCT` ok, table 57,988 bytes, image 57,856; `VBIOS` checksum ok, ids match, part 113-… (as on the captured image), display table revision 5, 21 GPIO entries; dispclk 625,000, DCE ref 100,000, I2C ref 50,000 kHz (memory 1,125,000, engine 0); paths DP 1 A ddc 3 hpd 4 13500, DP 2 E ddc 4 hpd 5 13500, DP 3 B ddc 2 hpd 3 13500, HDMI 4 D ddc 0 hpd 1 12000 = RB-0008 | pass |
+| P6 | unchanged siblings | PhxFBSquatter (`IOFramebuffer`, 30000), PhxBringup, AMDSupport (65050), NMXAccel (`IOAccelerator`), PhxDisplay, PhxDeviceControl, plus ours in its own category | pass |
+
+**No unified-log line** from `com.ryzentosh.gpu` in that boot (only the `log` queries themselves match), as expected
+above; the ioreg dictionary carried the result.
+
+**What it establishes for later rungs:**
+- An OpenCore-injected kext linked only against boot-KC libraries loads on 25G241, is matched on the GPU nub in the
+  boot-KC pass, and coexists with the Vermilion stack in its own match category.
+- `IOACPIPlatformDevice::getACPITableData("VFCT", 0)` returns the table from a kext at boot-KC matching time, under
+  OpenCore 1.0.8 (#32's last "not done"). The in-kernel parse equals the host parse of the captured image.
+- The boot console (`getConsoleInfo`) is readable at that time and is the GOP framebuffer at the start of BAR0, the
+  scanout rung 2 adopts. Its `v_baseAddr` carries flag bits in the low two bits (the kernel masks them, `& ~3`; bit 0
+  means physical; KDK `initialize_screen`, `PE_current_console`). Whether VermilionBoot or the booter set bit 0 in this
+  boot is [I]; a run without VermilionBoot would show it. The fix in our code is #39.

@@ -63,6 +63,11 @@ Consumed by the boot reporter and the Lead, nothing in macOS reads it.
 - **Lifecycle rule for every later rung:** IOPCIFamily marks the nub for a hardware reset when a *terminated* client
   detaches, and resets it at the next matching pass if the nub has no client then (KDK `IOPCIDevice::detachFromChild`,
   `getResources`). A failed probe is harmless; terminating or unloading a class of ours on the GPU nub is not.
+- **Console base flags** [V, KDK 25G241 `initialize_screen`, `PE_current_console`; seen in rung 1A]: `getConsoleInfo` returns
+  `PE_state.video` unchanged. The low two bits of `v_baseAddr` are flags; the kernel uses `v_baseAddr & ~3`, as a physical
+  address when bit 0 is set (or before VM is up), otherwise as a kernel virtual address (IOGraphics' `findConsole`
+  passes a mapped virtual address with bit 0 clear). Rung 1A saw 0xC80000001: the GOP framebuffer at offset 0 of BAR0.
+  `RyzentoshGPUIdentify` still publishes and places the raw value; fix in #39.
 
 ## Firmware tables: the video BIOS through ACPI `VFCT`
 
@@ -75,7 +80,7 @@ AMDRadeonX6000Framebuffer has no symbols between 0x5473e and 0x1eceba. The names
 - [V] **Ownership: the result isn't retained for the caller** (`OSDictionary::getObject`, `safeMetaCast`, no retain). The caller retains it while it uses pointers into it.
 - [V] The OSData is `OSData::withBytesNoCopy` over ACPICA's mapping (`publishACPITables`, 0x1140: `AcpiGetTableByIndex`, then 0x1301). In this binary the dictionary is stored once (0x125a) and only `publishACPITables` adds to it; `setACPITableData` (0x5db6) is a stub that returns 0. So the bytes stay valid after `start` [I: no unmapping was looked for in ACPICA].
 - [V live] The dictionary has one `VFCT` entry (so instance 0), and its length field equals its data length. User space sees the dictionary only when it asks for "ACPI Tables" by name (`copyProperty(const char *)`, 0x2084); it isn't in the property list that `ioreg -l` prints.
-- Not done: calling `getACPITableData` from a kext. The call reads the dictionary that was read live, so a null result would be a surprise.
+- [V hardware, rung 1A, 2026-12-04] Called from a kext: `getACPITableData("VFCT", 0)` through the GPU's `IOACPIPlatformDevice`, during boot-KC matching under OpenCore 1.0.8, returned the table (57,988 bytes; the 1002:744c image 57,856 bytes); the in-kernel parse equals the host parse.
 
 ### What the table says on this machine
 - [V live] In this boot there is one image: `1002:744c`, bus 3, device 0, function 0, followed by an empty entry. macOS reports the RX 7900 XTX at 3:0:0 (`pcidebug`), so the `VfctAddress` match works for it, bus included. Its size byte times 512 equals `ImageLength`, and its bytes sum to 0.
