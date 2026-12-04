@@ -31,18 +31,20 @@ struct VbiosGpio {
 
 enum class VbiosConnector : uint8_t { Unknown, HdmiA, DisplayPort, Edp, UsbC, Dvi };
 
+// A path can lack a DDC line or an HPD pin. Apple's driver doesn't use such a path (AmdAtomObjectInfo_V1_4::
+// populateConnectorEntry asks for both records); the caller decides.
 struct VbiosPath {
     VbiosConnector connector;
     uint8_t connectorInstance; // the connector object's instance number, from 1
     uint8_t transmitter;       // 0 = UNIPHY A, 1 = B, ... ; 0xff = unknown encoder
     bool hasDdc;
-    uint8_t ddcLine;           // AUX/DDC line number; valid when hasDdc
+    uint8_t ddcLine;           // AUX/DDC line number, from 0; valid when hasDdc
     uint8_t ddcRawId;          // the record's GPIO id
     bool hasHpd;
     uint8_t hpdPinId;          // GPIO id of the hot-plug pin
     uint8_t hpdPinState;       // the level that means plugged in
     uint16_t deviceTag;
-    uint16_t connectorCaps;    // 0 when there is no record
+    uint32_t connectorCaps;    // 0 when there is no record
     uint32_t maxSpeedMHz;      // 0 when there is no record
     uint32_t encoderCaps;      // 0 when there is no record (object table revision 5 has none)
 };
@@ -61,10 +63,11 @@ enum VbiosEncoderCaps : uint32_t {
 };
 
 constexpr size_t kMaxVbiosPaths = 8;
-constexpr size_t kMaxVbiosGpios = 32;
+constexpr size_t kMaxVbiosGpios = 64;
 
 struct VbiosInfo {
-    bool checksumOk;     // the image's byte sum is 0. The caller decides what a wrong one means
+    bool checksumOk;     // the image's byte sum is 0. Apple's driver refuses any other image (validateAtomBiosImage),
+                         // Linux doesn't look at it. The caller decides
     char partNumber[32]; // for example "113-..."; empty when absent
     uint16_t pciVendor;
     uint16_t pciDevice;
@@ -75,10 +78,11 @@ struct VbiosInfo {
     uint32_t dceRefclkKHz;
     uint32_t i2cRefclkKHz;
     uint8_t displayTableRevision;
-    uint8_t gpioCount;
+    uint16_t gpioTableEntries; // all entries of the GPIO table; 0 unless its content revision byte is 1
+    uint8_t gpioCount;         // the first kMaxVbiosGpios of them are copied. DDC records are checked against all of them
     VbiosGpio gpios[kMaxVbiosGpios];
     uint8_t pathCount;
-    VbiosPath paths[kMaxVbiosPaths]; // the paths with a device tag; the table's other entries are skipped
+    VbiosPath paths[kMaxVbiosPaths]; // connectors with an encoder and a device tag; other entries are skipped
 };
 
 VbiosError parseVbios(const uint8_t *image, size_t length, VbiosInfo *out);
@@ -88,11 +92,13 @@ struct VfctAddress {
     uint32_t bus, device, function;
 };
 
-// Finds one device's image in an ACPI VFCT table. *image points into the table. Without an address the first match wins.
+// Finds one device's image in an ACPI VFCT table. *image points into the table, so the caller keeps the table's OSData (see
+// INTERFACES.md). A device can have no image: the firmware lists the GPUs it started. Without an address the first match
+// wins.
 bool findVfctImage(const uint8_t *table, size_t length, uint16_t vendor, uint16_t device, const uint8_t **image,
                    size_t *imageLength, const VfctAddress *address = nullptr);
 
-// The GPIO table entry with this id, or nullptr.
+// The copied GPIO entry with this id, or nullptr. When gpioTableEntries > gpioCount, an id can lie beyond the copy.
 const VbiosGpio *findVbiosGpio(const VbiosInfo &info, uint8_t id);
 
 } // namespace rgpu

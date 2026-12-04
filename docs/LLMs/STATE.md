@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-02 by the Project Lead (claude-opus-5-5 / xhigh). RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-04 evening by the Project Lead (claude-opus-5-5 / xhigh). RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research + first host code (M1.0/M1.2/M1.3a). Nothing is built or loaded as a kext yet; ADR-0001 Decision 1 waits for the owner.
@@ -37,13 +37,29 @@ first (the USB stick must be attached); the daemon's pre-start hook runs staged 
 
 ## Follow-up issues (this Lead, from 2026-12-01 late, in this order)
 ### #29 FRL tests and hardening
-PR on `fix/29-frl-tests`: every rule named in the issue and the ones its Fable check found next to them have a test that fails on its mutation; the blanking-time rule decides for narrow lines, so it stays; both roundings of the blanking are intended (conservative, as in Linux).
+Merged: PR #33, squash fca43ef. Every rule named in the issue and the ones its Fable check found next to them have a test; TMDS character rates are rounded up.
 
 ### #32 VBIOS assumptions and tests
-Next.
+PR #34 (draft, `fix/32-vbios-checks`): the tests, the differences decided from Apple's driver and Linux, PROVENANCE. INTERFACES "Firmware tables" has what was settled from the KDK and live. Left open in the issue: the fallback for a GPU without a VFCT entry, the iGPU's address, byte sum and mapping, the hardware side of lines and pins.
+- Fable (claude-fable-5-2/high) on b652057 (code = 42d79b7, CI run 46771203545 green; on b652057 CI 47357126540 green, "PR labels" 47357123077 `startup_failure`): **"ready after B1 and B2"**. The first attempt (2026-12-02 local) hit the weekly limit, the second (2026-12-04 ~15:40) was cut off by the reboot.
+  - B1 fixed: a DDC id is looked up in the whole GPIO table (content revision 1, any format revision, no cap), as Linux and Apple's DC do; the copy holds 64 entries and `gpioTableEntries` says how many the table has.
+  - B2 fixed: `ground_truth_vbios` checks `hasDdc`, `hasHpd` and both GPIO entries on the iGPU's paths too.
+  - D1–D6 (INTERFACES "Firmware tables", this file) and the four surviving mutants (GPIO bits, format mask, 16-bit encoder/tag, line above 7) have fixes and tests.
+  - Fable delta pass on 76794ae: **"ready"**, with non-blocking notes. Fixed after it: the GPIO table's content byte is compared whole, as in Linux and Apple's DC (it was masked to six bits); tests for a 300-entry table and encoder 0x0020; the ground truth prints counts.
+  - Fable on a81d183: **"ready"**. `ground_truth_vbios` run once on a81d183 with the private VFCT dump from #27: **pass** (dGPU 4 paths, 21 GPIO entries; iGPU 2 paths, 10 GPIO entries).
+  - After that (Orchestrator, from the rung-1 review): a table without an iGPU image (this boot: iGPU off in the BIOS) made the iGPU half fail as if the parser were wrong. It is now a skip with that reason. On this boot's live VFCT (read through a pipe, nothing stored): dGPU half passes, iGPU half skipped; the old form failed there. A pass on the dump and a skip on the live table are both expected.
+- Keep #34's interfaces stable once reviewed: a second GPU Lead (rung 1 identification kext) uses the parser.
+
+### After #34 is handed over, before #30 (owner, 2026-12-04, control-plane DECISIONS "GPU display choices")
+- (a) Check main follows: VRR floor = the EDID's 48 Hz (`PublishPolicy.vrrFloorHz` 0 means the display's own minimum), and HDMI 240 Hz offers no HDR twin by default (`hdmiHdrMaxHz`, `hdmiHdrMaxFrl`). Note: there is no default policy object yet; a test per rule if something is missing.
+- (b) Record the answers in ADR-0001 on `research/m1-display-adr` (#19, now this Lead's branch, stays draft): VRR floor 48 Hz as reported; HDMI HDR@240 off until a capture shows a picture; test installation: plan only, by the EFI Lead; firmware source still open.
 
 ### #30 mode IDs in user space
-After #32 (read-only RE).
+Read-only RE started 2026-12-04. Shared cache 25G241 extracted to a scratch directory (page 67726 again failed its hash; `dsc_fix_copy.py` on a copy, as in tools/re/README). CoreDisplay 24682CF5…, SkyLight 038F2E24…, IOKit 082C694E…. Found so far [V, not yet written up]:
+- The old IOGraphicsLib mode code (`IOFBBuildModeList` 0x7ff80535f9e2, `_IOFBInstallMode` 0x7ff805362713, `IOFBInstallScaledMode`) is in CoreDisplay now; IOKit.framework has none of it.
+- `IOFBBuildModeList` skips a driver mode ID of 0 (0x7ff805360386); no bit-31 test was seen in that loop yet.
+- `_IOFBInstallMode` gives CoreDisplay's own modes IDs `0x80000000 | seed(+0xa4) + count` (0x7ff805362780..0x7ff80536279d); the seed steps by 0x1000 within 0x7000 per rebuild (0x7ff80535fb5f). So its IDs stay in Apple's reserved range, apart from ours.
+- To do: the rest of the driver-mode loop (how the ID is keyed and stored), `build_mode_list_if_needed` (0x7ff8053e301f writes 0x40000000 at +0x2c), `SLDisplayModeGetIODisplayModeID`, whether WindowServer's display preferences store a mode ID; then hash vs small sequential IDs.
 
 ### #31 HDR metadata contract
 After #30 (read-only RE).
