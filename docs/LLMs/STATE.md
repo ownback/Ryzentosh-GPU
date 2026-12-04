@@ -25,12 +25,13 @@ no load, no ESP, no reboot. Branch `ownback/adr-0001-rung1-readonly-probe`, draf
 | phxboot read-through (Decision 6) | `docs/LLMs/re/RB-0009-phxboot-readthrough.md` | **Rung 1 runs next to VermilionBoot** (variant A): the daemon's inputs (two boot-arg patterns, five ioreg checks, the PhxBringup user client) aren't touched, so the boot is a known-good boot plus our kext. Variant B (without VermilionBoot) is written down; it is where the Decision-6 exposure sits. Rung 1 A belongs on the known-good's installation, not the test installation (disk0s5) |
 | Kext | `src/controller/`, `src/kext/`, `make kext` | `RyzentoshGPUIdentify`: own category, `-rgpuidentify` gate, `-rgpuoff` kill switch; IORegistry + VFCT (via the GPU's `IOACPIPlatformDevice`) + boot console; no hardware access. No BAR5 reads: register offsets need IP discovery or hard-coded bases, and the daemon gates blocks at run time. Removal issue #35 |
 | Checks | `make test kextcheck analyze kext symbols kclink` | all pass; kclink: TestKextInject from OpenCore 1.0.8 (deployed) on a copy of the 25G241 boot KC, 305/305 imports resolved, none to 0 (negative control: a missing data import still says "injected - Success", so the 0-check matters). Binary identical from any path, no paths in it |
-| Review | claude-fable-5-2 / high at b87205b | "ready after small fixes": 1 blocking (the 120-byte `reg` overflowed a 64-byte buffer, so the location would be lost), 4 should-fix, 6 nits; all applied. Evidence is now the ioreg dictionary: no unified-log event of any OpenCore-injected kext was found on this machine |
+| Review | claude-fable-5-2 / high | At b87205b "ready after small fixes": 1 blocking (the 120-byte `reg` was refused by a 64-byte copy buffer, so the location would be lost), 4 should-fix, 6 nits; all applied in 30af8d2. Delta pass: **"ready for 30af8d2"** (this wording fix after it). Evidence is the ioreg dictionary: no unified-log event of any OpenCore-injected kext was found on this machine |
 | EFI candidate | `docs/LLMs/RUNG1-CANDIDATE.md` | C′ tree (Ryzentosh-EFI d802e4f) + one `Kernel/Add` entry + ` -rgpuidentify`; `boot-args` is in `NVRAM/Delete` there. Expected log lines, pass P1-P6, fail paths |
 | Kernel facts | INTERFACES.md "Rung 1 identification" | `getACPITableData` is protected on the platform expert, public on `IOACPIPlatformDevice` and returns a borrowed OSData; PCI property cells are little-endian; both vtable slots used match the KDK |
 
-Next: a small Fable delta pass on the fixes, then the report to the Orchestrator (PR, head, verdict, CI, VermilionBoot answer,
-risks, owner agreement). Risks for the known-good: a panic loop has no automatic fallback since the internal EFI boots
+Next: the Orchestrator decides the candidate boot with the owner (any agreement is for variant A specifically, a
+deviation from ADR-0001 Decision 6 as proposed); after the boot, record T-0010 here. The ESP-side preconditions are the
+Orchestrator's to check when it mounts the ESP. Risks for the known-good: a panic loop has no automatic fallback since the internal EFI boots
 first (the USB stick must be attached); the daemon's pre-start hook runs staged ESP files as root (check
 `vermilion/flags/` and `run-once.sh` absent). Nothing changes on the installation.
 
