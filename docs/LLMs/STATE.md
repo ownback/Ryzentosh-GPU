@@ -45,7 +45,8 @@ PR #34 (draft, `fix/32-vbios-checks`): the tests, the differences decided from A
   - B1 fixed: a DDC id is looked up in the whole GPIO table (content revision 1, any format revision, no cap), as Linux and Apple's DC do; the copy holds 64 entries and `gpioTableEntries` says how many the table has.
   - B2 fixed: `ground_truth_vbios` checks `hasDdc`, `hasHpd` and both GPIO entries on the iGPU's paths too.
   - D1–D6 (INTERFACES "Firmware tables", this file) and the four surviving mutants (GPIO bits, format mask, 16-bit encoder/tag, line above 7) have fixes and tests.
-  - Next: a small Fable delta pass on the new head; after "ready", run `ground_truth_vbios` **once** with the private VFCT dump from #27 (Orchestrator OK; pass/fail and counts only; the Orchestrator has the path).
+  - Fable delta pass on 76794ae: **"ready"**, with non-blocking notes. Fixed after it: the GPIO table's content byte is compared whole, as in Linux and Apple's DC (it was masked to six bits); tests for a 300-entry table and encoder 0x0020; the ground truth prints counts.
+  - Next: a tiny delta pass on that head; after "ready", run `ground_truth_vbios` **once** with the private VFCT dump from #27 (Orchestrator OK; pass/fail and counts only; the Orchestrator has the path).
 - Keep #34's interfaces stable once reviewed: a second GPU Lead (rung 1 identification kext) uses the parser.
 
 ### After #34 is handed over, before #30 (owner, 2026-12-04, control-plane DECISIONS "GPU display choices")

@@ -78,7 +78,7 @@ struct VbiosInfo {
     uint32_t dceRefclkKHz;
     uint32_t i2cRefclkKHz;
     uint8_t displayTableRevision;
-    uint16_t gpioTableEntries; // all entries of the GPIO table; 0 unless its content revision is 1
+    uint16_t gpioTableEntries; // all entries of the GPIO table; 0 unless its content revision byte is 1
     uint8_t gpioCount;         // the first kMaxVbiosGpios of them are copied. DDC records are checked against all of them
     VbiosGpio gpios[kMaxVbiosGpios];
     uint8_t pathCount;

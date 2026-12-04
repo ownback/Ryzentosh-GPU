@@ -90,26 +90,27 @@ uint8_t transmitterFor(uint16_t encoder)
 // Which records a list may carry: a display (connector) list and an encoder list have different ones.
 enum class RecordList : uint8_t { Display, Encoder };
 
-// The first usable record of each type counts, as in Linux's DC. A record shorter than its structure in atomfirmware.h
-// isn't usable. Absent fields stay 0.
 // The GPIO pin table: the header, then 8-byte entries with the id at +6. Linux (bios_parser2.c, get_gpio_i2c_info) and
-// Apple's DC use it when its content revision is 1, whatever the format revision says, and search all of it.
+// Apple's DC use it when its content revision byte is 1, all eight bits of it, whatever the format revision says, and
+// search all of it.
 constexpr size_t kGpioEntry = 8;
 
-size_t gpioEntries(const Table &t)
+size_t gpioEntries(const View &v, const Table &t)
 {
-    return t.present() && t.contentRevision == 1 ? (t.size - kTableHeader) / kGpioEntry : 0;
+    return t.present() && v.u8(t.offset + 3) == 1 ? (t.size - kTableHeader) / kGpioEntry : 0;
 }
 
 bool gpioTableHas(const View &v, const Table &gpio, uint8_t id)
 {
-    const size_t count = gpioEntries(gpio);
+    const size_t count = gpioEntries(v, gpio);
     for (size_t i = 0; i < count; i++)
         if (v.u8(gpio.offset + kTableHeader + i * kGpioEntry + 6) == id)
             return true;
     return false;
 }
 
+// The first usable record of each type counts, as in Linux's DC. A record shorter than its structure in atomfirmware.h
+// isn't usable. Absent fields stay 0.
 struct SeenRecords {
     bool ddc, hpd, connectorCaps, speed, encoderCaps;
 };
@@ -191,7 +192,7 @@ VbiosError readPaths(const View &v, const Table &t, const Table &gpio, VbiosInfo
 
 void readGpios(const View &v, const Table &t, VbiosInfo *out)
 {
-    const size_t count = gpioEntries(t);
+    const size_t count = gpioEntries(v, t);
     out->gpioTableEntries = static_cast<uint16_t>(count); // at most 8191: the size field has 16 bits
     for (size_t i = 0; i < count && out->gpioCount < kMaxVbiosGpios; i++) {
         const size_t e = t.offset + kTableHeader + i * kGpioEntry;

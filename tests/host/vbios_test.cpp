@@ -402,17 +402,19 @@ TEST(vbios_ddc_searches_the_whole_gpio_table)
     // A table of n entries at 0x800 whose last entry has the DDC id 0x92 and the others ids that no record uses.
     const auto table = [&info](size_t n, uint8_t format, uint8_t content, size_t size) {
         Bytes b = synthetic(5);
+        b.resize(0x3000); // room for 300 entries
+        b[2] = static_cast<uint8_t>(b.size() / 512);
         put16(&b, kMaster + 4 + 2 * 12, 0x800);
         put16(&b, 0x800, static_cast<uint16_t>(size));
         b[0x802] = format;
         b[0x803] = content;
         for (size_t i = 0; i < n; i++)
-            b[0x804 + 8 * i + 6] = static_cast<uint8_t>(i + 1 == n ? 0x92 : 0x40 + i);
+            b[0x804 + 8 * i + 6] = static_cast<uint8_t>(i + 1 == n ? 0x92 : 0x40 + i % 0x40);
         fixChecksum(&b);
         CHECK(parse(b, &info) == VbiosError::None);
         return info.paths[0];
     };
-    for (const size_t n : {size_t{1}, size_t{33}, size_t{65}, size_t{70}}) {
+    for (const size_t n : {size_t{1}, size_t{33}, size_t{65}, size_t{70}, size_t{300}}) {
         const VbiosPath p = table(n, 2, 1, 4 + 8 * n);
         CHECK(p.hasDdc);
         CHECK_EQ(p.ddcLine, 2);
@@ -426,12 +428,12 @@ TEST(vbios_ddc_searches_the_whole_gpio_table)
         CHECK(table(3, format, 1, 4 + 8 * 3).hasDdc);
         CHECK_EQ(info.gpioCount, 3);
     }
-    for (const uint8_t content : {uint8_t{0}, uint8_t{2}, uint8_t{0x21}}) {
+    // The content byte counts whole here, unlike other tables' revisions: Linux and Apple's DC compare it with 1.
+    for (const uint8_t content : {uint8_t{0}, uint8_t{2}, uint8_t{0x21}, uint8_t{0x41}, uint8_t{0x81}, uint8_t{0xc1}}) {
         CHECK(!table(3, 2, content, 4 + 8 * 3).hasDdc);
         CHECK_EQ(info.gpioTableEntries, 0);
         CHECK_EQ(info.gpioCount, 0);
     }
-    CHECK(table(3, 2, 0x41, 4 + 8 * 3).hasDdc); // six bits
 }
 
 // Connector capabilities: record type 23 with 32 bits in revision 4, type 3 with 16 bits in revision 5.
@@ -472,6 +474,7 @@ TEST(vbios_paths_need_encoder_and_tag)
     CHECK_EQ(count(0x2120, 0), 1);
     CHECK_EQ(count(0x0120, 8), 2); // an encoder this parser doesn't know is still one
     CHECK_EQ(count(0x2100, 8), 2); // both are 16 bits wide
+    CHECK_EQ(count(0x0020, 8), 2);
     CHECK_EQ(count(0x2120, 0x0100), 2);
 }
 
@@ -483,7 +486,8 @@ TEST(vbios_revision_bits)
         Bytes b = synthetic(5);
         for (const size_t table : {kFirmware, kDce, kGpio, kObjects}) {
             b[table + 2] = static_cast<uint8_t>(b[table + 2] | high);
-            b[table + 3] = static_cast<uint8_t>(b[table + 3] | high);
+            if (table != kGpio) // its content byte counts whole (vbios_ddc_searches_the_whole_gpio_table)
+                b[table + 3] = static_cast<uint8_t>(b[table + 3] | high);
         }
         fixChecksum(&b);
         CHECK(parse(b, &info) == VbiosError::None);
@@ -1027,9 +1031,12 @@ TEST(ground_truth_vbios)
     CHECK_EQ(dp, 3);
     CHECK_EQ(hdmi, 1);
     CHECK_EQ(info.dceRefclkKHz, 100000u);
+    // Counts only, so that a failure above can be read (an id beyond the copy is no defect).
+    std::printf("     dGPU: %u paths, %u GPIO entries, %u copied\n", info.pathCount, info.gpioTableEntries, info.gpioCount);
 
     CHECK(findVfctImage(table.data(), table.size(), 0x1002, 0x164e, &image, &length));
     CHECK(parseVbios(image, length, &info) == VbiosError::None);
+    std::printf("     iGPU: %u paths, %u GPIO entries, %u copied\n", info.pathCount, info.gpioTableEntries, info.gpioCount);
     CHECK_EQ(info.displayTableRevision, 4);
     CHECK_EQ(info.pathCount, 2);
     CHECK(info.paths[0].connector == VbiosConnector::HdmiA);
