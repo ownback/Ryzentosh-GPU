@@ -15,7 +15,9 @@
 
 namespace rgpu {
 
-// Bus, device and function, from the first cell of the nub's "reg" property (Open Firmware PCI binding).
+// Bus, device and function, from the first cell of the nub's "reg" property. IOPCIFamily stores its cells as native
+// (little-endian on x86) 32-bit words, struct IOPCIPhysicalAddress; the bit layout of phys.hi is the Open Firmware PCI
+// binding's: bus in 23:16, device in 15:11, function in 10:8, register in 7:0.
 struct PciLocation {
     uint8_t bus;
     uint8_t device;
@@ -28,12 +30,12 @@ bool parsePciLocation(const uint8_t *reg, size_t length, PciLocation *out);
 // bits). False when fewer than 4 bytes are there.
 bool readPciCell(const uint8_t *bytes, size_t length, uint32_t *out);
 
-// One BAR from the nub's "assigned-addresses" property: five 32-bit big-endian cells per entry (phys.hi, phys.mid,
-// phys.lo, size.hi, size.lo). The low byte of phys.hi is the configuration register of the BAR (0x10, 0x14, ... 0x24,
-// 0x30 for the expansion ROM).
+// One BAR from the nub's "assigned-addresses" property: five 32-bit cells per entry (phys.hi, phys.mid, phys.lo,
+// size.hi, size.lo), little-endian as above. The low byte of phys.hi is the configuration register of the BAR (0x10,
+// 0x14, ... 0x24, 0x30 for the expansion ROM). On 25G241 IOPCIFamily marks the 64-bit BARs of this GPU space 2.
 struct PciBar {
     uint8_t configRegister;
-    uint8_t space;   // phys.hi bits 25:24: 1 = I/O, 2 = 32-bit memory, 3 = 64-bit memory
+    uint8_t space;   // phys.hi bits 25:24: 1 = I/O, 2 = memory, 3 = 64-bit memory
     bool prefetchable;
     uint64_t base;
     uint64_t length;

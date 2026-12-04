@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026 ownback and the Ryzentosh contributors.
 //
-// Rung-1 identification logic. The property bytes follow IOPCIFamily's layout; the values are this machine's public
-// PCI facts (bus 3, 1002:744c, BAR sizes) or invented. No VBIOS bytes: the parser's own tests cover images.
+// Rung-1 identification logic. The property bytes follow IOPCIFamily's layout (little-endian cells on x86); the
+// values are this machine's PCI facts as ioreg shows them on 25G241 (bus 3, 1002:744c, BAR addresses and sizes,
+// nothing identifying) or invented. No VBIOS bytes: the parser's own tests cover images.
 
 #include "check.h"
 
@@ -17,22 +18,22 @@ namespace {
 
 using Bytes = std::vector<uint8_t>;
 
-void be32(Bytes *b, uint32_t v)
+void le32(Bytes *b, uint32_t v)
 {
-    b->push_back(static_cast<uint8_t>(v >> 24));
-    b->push_back(static_cast<uint8_t>(v >> 16));
-    b->push_back(static_cast<uint8_t>(v >> 8));
     b->push_back(static_cast<uint8_t>(v));
+    b->push_back(static_cast<uint8_t>(v >> 8));
+    b->push_back(static_cast<uint8_t>(v >> 16));
+    b->push_back(static_cast<uint8_t>(v >> 24));
 }
 
 // One "assigned-addresses" entry: phys.hi, phys.mid, phys.lo, size.hi, size.lo.
 void entry(Bytes *b, uint32_t hi, uint64_t base, uint64_t size)
 {
-    be32(b, hi);
-    be32(b, static_cast<uint32_t>(base >> 32));
-    be32(b, static_cast<uint32_t>(base));
-    be32(b, static_cast<uint32_t>(size >> 32));
-    be32(b, static_cast<uint32_t>(size));
+    le32(b, hi);
+    le32(b, static_cast<uint32_t>(base >> 32));
+    le32(b, static_cast<uint32_t>(base));
+    le32(b, static_cast<uint32_t>(size >> 32));
+    le32(b, static_cast<uint32_t>(size));
 }
 
 // phys.hi for bus 3, device 0, function 0: space in bits 25:24, prefetchable bit 30, register in the low byte.
@@ -57,12 +58,12 @@ Bytes gpuBars()
 TEST(identify_pci_location)
 {
     PciLocation at = {};
-    const uint8_t reg[] = {0x00, 0x03, 0x00, 0x00, 0, 0, 0, 0}; // bus 3, device 0, function 0
+    const uint8_t reg[] = {0x00, 0x00, 0x03, 0x00, 0, 0, 0, 0}; // the GPU's "reg" on 25G241: bus 3, device 0, function 0
     CHECK(parsePciLocation(reg, sizeof(reg), &at));
     CHECK_EQ(at.bus, 3);
     CHECK_EQ(at.device, 0);
     CHECK_EQ(at.function, 0);
-    const uint8_t other[] = {0x00, 0x14, 0x0b, 0x10}; // bus 0x14, device 1, function 3, register 0x10
+    const uint8_t other[] = {0x10, 0x0b, 0x14, 0x00}; // bus 0x14, device 1, function 3, register 0x10
     CHECK(parsePciLocation(other, sizeof(other), &at));
     CHECK_EQ(at.bus, 0x14);
     CHECK_EQ(at.device, 1);
@@ -91,6 +92,43 @@ TEST(identify_pci_cells)
     CHECK_EQ(v, 0x030000u);
     CHECK(!readPciCell(vendor, 2, &v));
     CHECK(!readPciCell(nullptr, 4, &v));
+}
+
+// The GPU's "assigned-addresses" exactly as ioreg prints it on 25G241.
+TEST(identify_assigned_addresses_live_bytes)
+{
+    const uint8_t live[] = {
+        0x10, 0x00, 0x03, 0xc2, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
+        0x18, 0x00, 0x03, 0xc2, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
+        0x20, 0x00, 0x03, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+        0x24, 0x00, 0x03, 0x82, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb0, 0xdf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+        0x30, 0x00, 0x03, 0x82, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0xdf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00,
+    };
+    PciBar bars[kMaxPciBars] = {};
+    CHECK_EQ(parseAssignedAddresses(live, sizeof(live), bars, kMaxPciBars), size_t(5));
+    CHECK_EQ(bars[0].configRegister, 0x10);
+    CHECK_EQ(bars[0].space, 2);
+    CHECK(bars[0].prefetchable);
+    CHECK_EQ(bars[0].base, 0xc80000000ull);
+    CHECK_EQ(bars[0].length, 0x40000000ull); // 1 GiB of the 24 GiB VRAM is reachable through BAR0
+    CHECK_EQ(bars[1].configRegister, 0x18);
+    CHECK_EQ(bars[1].base, 0xcc0000000ull);
+    CHECK_EQ(bars[1].length, 0x10000000ull);
+    CHECK_EQ(bars[2].configRegister, 0x20);
+    CHECK_EQ(bars[2].space, 1);
+    CHECK_EQ(bars[2].base, 0x1000ull);
+    CHECK_EQ(bars[2].length, 0x100ull);
+    CHECK_EQ(bars[3].configRegister, 0x24);
+    CHECK_EQ(bars[3].space, 2);
+    CHECK(!bars[3].prefetchable);
+    CHECK_EQ(bars[3].base, 0xdfb00000ull);
+    CHECK_EQ(bars[3].length, 0x100000ull);
+    CHECK_EQ(bars[4].configRegister, 0x30);
+    CHECK_EQ(bars[4].base, 0xdfc00000ull);
+    CHECK_EQ(bars[4].length, 0x20000ull);
+    PciLocation at = {};
+    CHECK(parsePciLocation(live, sizeof(live), &at)); // phys.hi carries the location too
+    CHECK_EQ(at.bus, 3);
 }
 
 TEST(identify_assigned_addresses)

@@ -9,12 +9,6 @@ namespace rgpu {
 
 namespace {
 
-uint32_t be32(const uint8_t *p)
-{
-    return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
-           (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
-}
-
 uint32_t le32(const uint8_t *p)
 {
     return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) |
@@ -28,7 +22,7 @@ bool parsePciLocation(const uint8_t *reg, size_t length, PciLocation *out)
     if (!reg || !out || length < 4)
         return false;
     // phys.hi: npt000ss bbbbbbbb dddddfff rrrrrrrr
-    const uint32_t hi = be32(reg);
+    const uint32_t hi = le32(reg);
     out->bus = static_cast<uint8_t>((hi >> 16) & 0xff);
     out->device = static_cast<uint8_t>((hi >> 11) & 0x1f);
     out->function = static_cast<uint8_t>((hi >> 8) & 0x7);
@@ -51,9 +45,9 @@ size_t parseAssignedAddresses(const uint8_t *bytes, size_t length, PciBar *out, 
     size_t count = 0;
     for (size_t at = 0; length - at >= kEntry && count < max; at += kEntry) {
         const uint8_t *e = bytes + at;
-        const uint32_t hi = be32(e);
-        const uint64_t base = (static_cast<uint64_t>(be32(e + 4)) << 32) | be32(e + 8);
-        const uint64_t size = (static_cast<uint64_t>(be32(e + 12)) << 32) | be32(e + 16);
+        const uint32_t hi = le32(e);
+        const uint64_t base = (static_cast<uint64_t>(le32(e + 4)) << 32) | le32(e + 8);
+        const uint64_t size = (static_cast<uint64_t>(le32(e + 12)) << 32) | le32(e + 16);
         if (size == 0)
             continue;
         PciBar &bar = out[count++];
