@@ -13,8 +13,9 @@ the internal ESP (`367f1c0e…`) differs by what `tools/efi-stage` inserts (priv
 
 **Add exactly this, nothing else:**
 
-1. `EFI/OC/Kexts/RyzentoshGPU.kext`, built from this PR's head with `make kext` (byte-reproducible; the hashes are in
-   "Artifact" below).
+1. `EFI/OC/Kexts/RyzentoshGPU.kext`, built at commit **60595c0** (#36's reviewed head) with `make kext`
+   (byte-reproducible; the hashes are in "Artifact" below). **Not from main:** #34 changed the VBIOS parser after #36,
+   so main at 9f6ad9e builds a different, unreviewed binary (`d9341188…`; the Info.plist is the same).
 2. A new last entry in `Kernel/Add` (index 16; `RyzentoshSSE.kext` stays at 15). It depends only on Apple families in
    the boot KC, so its position doesn't matter:
 
@@ -52,7 +53,8 @@ wins over the gate. Both are config edits; the real way back is `EFI/OC.prev`.
 | `RyzentoshGPU.kext/Contents/Info.plist` | `0e80282c7c5ad9441597166d5a067db8105bb0fbc00ebcc8576caad9c940eb26` |
 
 `make kext` gives these bytes from any checkout path (the debug map's paths are relative, `ZERO_AR_DATE` is set). The
-Orchestrator can rebuild at the PR head and compare, or take the Lead's `build/RyzentoshGPU.kext`.
+Orchestrator can rebuild at 60595c0 and compare (`git archive 60595c0 | tar -x -C <dir>`, then `make -C <dir> kext`;
+checked 2026-12-04, gives `9a780c96…`), or take the Lead's build of that commit.
 
 Checks done on the Lead's machine (none boots anything): `make test` (host tests), `make kextcheck`, `make analyze`
 (also the IOKit class with kernel flags), `make symbols` (every one of the 305 imports is exported by a declared
