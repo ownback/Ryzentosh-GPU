@@ -190,6 +190,16 @@ uint32_t freePublishedModeId(const PublishedModes &published, uint32_t wanted)
     return id;
 }
 
+PublishPolicy defaultPublishPolicy(Transport transport)
+{
+    PublishPolicy p{};
+    p.transport = transport;
+    p.vrrFloorHz = kDefaultVrrFloorHz;
+    p.hdmiHdrMaxHz = kDefaultHdmiHdrMaxHz;
+    p.hdmiHdrMaxFrl = kDefaultHdmiHdrMaxFrl;
+    return p;
+}
+
 void buildPublishedModes(const DisplayInfo &info, const ModeList &list, const PublishPolicy &policy,
                          PublishedModes *out)
 {

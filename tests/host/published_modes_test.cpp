@@ -31,22 +31,18 @@ std::unique_ptr<DisplayInfo> parse(const synthetic::Bytes &b)
     return info;
 }
 
+// The tests start from the default policy, as a framebuffer would, and add the sink.
 PublishPolicy displayPort()
 {
-    PublishPolicy p{};
-    p.transport = Transport::DisplayPort;
+    PublishPolicy p = defaultPublishPolicy(Transport::DisplayPort);
     p.msaTimingParIgnored = true;
-    p.hdmiHdrMaxHz = 120;
     p.dp = kSink;
     return p;
 }
 
 PublishPolicy hdmi(const DisplayInfo &info)
 {
-    PublishPolicy p{};
-    p.transport = Transport::Hdmi;
-    p.hdmiHdrMaxHz = 120;
-    p.hdmiHdrMaxFrl = FrlRate::R6x3;
+    PublishPolicy p = defaultPublishPolicy(Transport::Hdmi);
     p.hdmi = hdmiSink(info);
     return p;
 }
@@ -654,6 +650,57 @@ TEST(published_hdmi_hdr_ceiling_is_inclusive)
     };
     CHECK_EQ(twins(120), 1);
     CHECK_EQ(twins(119), 0);
+}
+
+// The defaults are the owner's choices (#43): the display's own VRR floor; HDMI HDR10 twins up to 120 Hz and FRL 6G x3.
+// Each part pins its value from both sides, so any change of a default fails it.
+TEST(published_defaults_are_the_owners_choices)
+{
+    // VRR floor: the reference panel declares 48 Hz, and the default keeps it.
+    const auto dpInfo = parse(synthetic::referenceDisplayPort());
+    PublishPolicy dp = defaultPublishPolicy(Transport::DisplayPort);
+    dp.msaTimingParIgnored = true;
+    dp.dp = kSink;
+    const auto p = publish(*dpInfo, dp);
+    CHECK(p->vrr);
+    CHECK_EQ(p->limits.minRefreshHz, 48u);
+    // A display that declares a lower minimum keeps it: the default is the display's floor, not a fixed 48.
+    DisplayInfo lower = *dpInfo;
+    lower.displayId.dynamicRange.present = false;
+    lower.amd.present = true;
+    lower.amd.freeSync = true;
+    lower.amd.minRefreshHz = 40;
+    lower.amd.maxRefreshHz = 240;
+    CHECK_EQ(publish(lower, dp)->limits.minRefreshHz, 40u);
+
+    // HDMI rate ceiling, with modes the FRL ceiling doesn't stop (TMDS at 10 bpc): 1080p120 gets its HDR10 twin, 720p121
+    // and 720p240 don't.
+    const auto hdInfo = parse(synthetic::referenceHdmi());
+    PublishPolicy hd = defaultPublishPolicy(Transport::Hdmi);
+    hd.hdmi = hdmiSink(*hdInfo);
+    const auto list = std::make_unique<ModeList>();
+    list->modes[0] = {synthetic::timing(297000, 1920, 88, 44, 2200, 1080, 4, 5, 1125, true, true), 120000, 0, 0, 0};
+    list->modes[1] = {synthetic::timing(297000, 1280, 110, 40, 1650, 720, 5, 5, 750, true, true), 240000, 0, 0, 0};
+    list->modes[2] = {synthetic::timing(149738, 1280, 110, 40, 1650, 720, 5, 5, 750, true, true), 121000, 0, 0, 0};
+    list->count = 3;
+    const auto out = std::make_unique<PublishedModes>();
+    buildPublishedModes(*hdInfo, *list, hd, out.get());
+    CHECK(find(*out, 1080, 120, ModeVariant::Fixed) != nullptr);
+    CHECK(find(*out, 720, 121, ModeVariant::Fixed) != nullptr);
+    CHECK(find(*out, 720, 240, ModeVariant::Fixed) != nullptr); // the link carries them
+    CHECK(find(*out, 1080, 120, ModeVariant::Hdr10) != nullptr);
+    CHECK(find(*out, 720, 121, ModeVariant::Hdr10) == nullptr); // above 120 Hz
+    CHECK(find(*out, 720, 240, ModeVariant::Hdr10) == nullptr);
+
+    // HDMI FRL ceiling: 1440p120 HDR needs 6G x3 and is offered; 2160p60 HDR needs 6G x4 and 2160p120 HDR 10G x4, and
+    // neither is.
+    const auto ref = publish(*hdInfo, hd);
+    CHECK(find(*ref, 1440, 120, ModeVariant::Hdr10) != nullptr);
+    CHECK(find(*ref, 2160, 60, ModeVariant::Fixed) != nullptr);
+    CHECK(find(*ref, 2160, 60, ModeVariant::Hdr10) == nullptr);
+    CHECK(find(*ref, 2160, 120, ModeVariant::Fixed) != nullptr);
+    CHECK(find(*ref, 2160, 120, ModeVariant::Hdr10) == nullptr);
+    CHECK(find(*ref, 1440, 240, ModeVariant::Hdr10) == nullptr);
 }
 
 TEST(published_hdmi_reference)
