@@ -2,6 +2,43 @@
 
 External contracts: IOKit classes and properties, user-client selectors, plist keys, files installed, interfaces consumed from other Ryzentosh repos.
 
+## Mode IDs in user space (CoreDisplay and SkyLight, 25G241)
+
+Consumed by `src/framebuffer/display/PublishedModes.*` (#30). Binaries: the 25G241 x86_64 shared cache (`dyld_shared_cache_x86_64h`), extracted as in `tools/re/README.md`: CoreDisplay 24682CF5…, SkyLight 038F2E24…. The cache's stubs carry no names here; each CoreFoundation call named below was resolved through its GOT slot to CoreFoundation's symbol table. "Live" is this machine's WindowServer preferences, key names only (no values read).
+
+### What CoreDisplay does with a driver's ID
+- [V] The old IOGraphicsLib mode code is in CoreDisplay: `IOFBBuildModeList` 0x7ff80535f9e2, `_IOFBInstallMode` 0x7ff805362713. IOKit.framework has none of it.
+- [V] `IOFBBuildModeList` skips a driver ID of 0 (0x7ff805360386). Every use of 0x80000000, 0x40000000, 0xc0000000, 0x3fffffff, 0x7fffffff and 0xbfffffff in CoreDisplay's mode code was read: none masks, shifts or range-checks a driver's ID. Masks built at run time would escape that scan [I].
+- [V] What those constants are instead:
+  - The 0x80000000 at +0x28 of a 0xcc-byte mode record (`IOFBBuildModeList` 0x7ff8053603ed, `InstallFromEDIDDesc`, `InstallTimingForResolution`, `InstallDisplayIDEXT`, `_IODisplayInstallTimings`, `LookExtensions`) is `kIODetailedTimingValid` in `IOTimingInformation.flags`. The record is `IODisplayModeInformation` (36 bytes) plus `IOTimingInformation` (168) with 4-byte packing (SDK `IOGraphicsTypes.h`).
+  - `InstallTimingForResolution` masks a loop index with 0x7fffffff.
+  - `InstallTimingWithWireFormats` fills a table of 64-bit format masks.
+  - `_CGSDisplaySystemStateGetCurrentMode` uses 0x7fffffff as a mode-number sentinel.
+  - `build_mode_list_if_needed` writes 0x40000000 to +0x2c of its own list entries (0x7ff8053e301f). Probably the float 2.0 [I].
+- [V] CoreDisplay's own modes get `0x80000000 | seed + count` (0x7ff805362780 to 0x7ff80536279d); the seed steps by 0x1000 within 0x7000 per rebuild (0x7ff80535fb5f). They stay in Apple's range, apart from ours.
+- [V] Modes that CoreDisplay adds from a list of detailed timings take their ID from the first 32 bits of the timing (`__reservedA[0]` of `IODetailedTimingInformationV2`): `CFDataGetBytes` of 0xa0 bytes to +0x2c, then that word becomes the loop's mode ID (0x7ff8053603c0 to 0x7ff8053603f8).
+- [V] When a mode of the kernel's list (keys `ID`, `DM`, `TM`) has the `startup-timing`, CoreDisplay stores the same first word of its `TM` data ORed with 0x40000000 (0x7ff805362242 to 0x7ff805362252). Whether the kernel puts the mode's ID there is not settled [I]. If it does, our IDs (bit 30 clear) survive the OR unchanged.
+- [V] A failed current-mode query reads as 0xc0000000 (0x7ff80535fbfa, 0x7ff80535fc04), outside our range.
+- [V] The bit operations with 0x40000000 and 0x80000000 in `description_for_mode_number` (0x7ff8053e6f15) act on the description's flags word, which comes from IOFlags (tests against 0x200002 and 0x1000002), not on the ID.
+- [V] SkyLight's `SLDisplayModeGetIODisplayModeID` (0x7ff8093ec3ce) returns the description's 32-bit field at +0xc4. `_CGSCreateModeDictFromDescription` (0x7ff8091f19c5) writes it into the mode dictionary as `IODisplayModeID`, a 32-bit CFNumber.
+
+### Saved display configuration
+- [V live] `/Library/Preferences/com.apple.windowserver.plist` (`DisplayAnyUserSets`) and the per-host `com.apple.windowserver.*.plist` (`DisplaySets`) keep, for each display, `Mode` and `UnmirroredMode` dictionaries with `IODisplayModeID` next to `Width`, `Height`, `RefreshRate`, `IOFlags`, `DepthFormat`, `PixelEncoding` and others.
+- [V] CoreDisplay restores a saved mode in `read_stored_display_config_from_sets` (call at 0x7ff8053d6e06) through `_CGXCopyDisplayModeByMatchingDictionary` (0x7ff8053fdb9b). That function walks the display's modes up to three times; the first match wins:
+  1. `_CGDisplayModeMatchIgnoringModeNumberIgnoringKeys(saved, mode, NULL)` (0x7ff8054345ad): `CFDictionaryApplyFunction` over the saved dictionary; each key must be in the mode with a `CFEqual` value. Six keys are always skipped (`Mode`, `kCGDisplayHorizontalResolution`, `kCGDisplayVerticalResolution`, `kCGDisplayModeIsSafeForHardware`, `kCGDisplayModeSuitableForUI`, `UsableForDesktopGUI`; array at 0x7ff843ad3d90, comparer 0x7ff805434634). **So the saved `IODisplayModeID` must equal the mode's.**
+  2. `_CGDisplayModeMatchIgnoringIOMode` (0x7ff805434861): also skips `IODisplayModeID` and `IOFlags` (0x7ff840527410). The mode's IOFlags must have one of 0x1200001 (0x7ff8054348c4): valid, valid for mirroring, valid for AirPlay (`IOGraphicsTypes.h`).
+  3. `_CGDisplayModeMatchIgnoringBytesPerRow` (0x7ff805434506): also skips `kCGDisplayBytesPerRow` (0x7ff8405273f0), with the same IOFlags test.
+- [V] When the saved `Mode` is a CFNumber (`CFGetTypeID` against `CFNumberGetTypeID`, 0x7ff8053d6ca4 to 0x7ff8053d6cb4), the entry has an older layout. It is rebuilt with `IODisplayModeID` 0 (0x7ff8053d6f6c), so only passes 2 and 3 can match it.
+- [V] SkyLight's `_displaySetMode` (0x7ff8093ebc20, behind `SLDisplaySetDisplayMode`) compares a requested mode with the display's modes the same way. It always skips `IODisplayModeID`, `Mode`, `BitsPerPixel`, `BitsPerSample` and `kCGDisplayBytesPerRow` (array of five at 0x7ff843bfc2e0, made at 0x7ff8093ebff7).
+
+### Decision (#30): mode IDs stay hashed and stable
+- The same timing and variant always get the same ID (`publishedModeId`, FNV-1a over the timing fields and the variant). Pass 1 then brings back exactly the mode that was saved.
+- Twins (VRR, HDR10) share the timing and differ in their ID. If their dictionaries are otherwise equal apart from IOFlags [I: not seen on a device], only pass 1 can tell them apart. With an ID that moved, pass 2 takes whichever twin comes first in the list.
+- Small sequential IDs would move whenever the list changes (another EDID, policy or cable). A moved ID can also equal another mode's old one.
+- No consumer was found that indexes by the ID or keeps fewer than 32 bits of it [I: an absence]. Bit 30 must stay clear (IOGraphics' alias rule, and the OR above); `kMaxPublishedModeId` ensures it.
+- Tests that hold this: `published_id_is_frozen_and_depends_on_every_field`, `published_ids_are_stable_and_distinct` ("the ID belongs to the mode, not to what else is offered"), `published_ids_stay_out_of_the_reserved_ranges`.
+- Open until hardware (T-0007): every published mode appears; the mode selected is the one set (log the ID in `setDisplayMode`); after a reboot the saved mode, an HDR or VRR twin included, comes back.
+
 ## Metal plugin contract (consumed by Metal.framework, 25G241)
 
 Source: [re/RB-0004a-metal-loading-chain.md](re/RB-0004a-metal-loading-chain.md) Q1 and Q7. These are facts about Apple's code, not our design yet.

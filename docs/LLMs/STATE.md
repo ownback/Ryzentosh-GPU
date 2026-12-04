@@ -56,11 +56,7 @@ PR #34 (draft, `fix/32-vbios-checks`): the tests, the differences decided from A
 - (b) Record the answers in ADR-0001 on `research/m1-display-adr` (#19, now this Lead's branch, stays draft): VRR floor 48 Hz as reported; HDMI HDR@240 off until a capture shows a picture; test installation: plan only, by the EFI Lead; firmware source still open.
 
 ### #30 mode IDs in user space
-Read-only RE started 2026-12-04. Shared cache 25G241 extracted to a scratch directory (page 67726 again failed its hash; `dsc_fix_copy.py` on a copy, as in tools/re/README). CoreDisplay 24682CF5…, SkyLight 038F2E24…, IOKit 082C694E…. Found so far [V, not yet written up]:
-- The old IOGraphicsLib mode code (`IOFBBuildModeList` 0x7ff80535f9e2, `_IOFBInstallMode` 0x7ff805362713, `IOFBInstallScaledMode`) is in CoreDisplay now; IOKit.framework has none of it.
-- `IOFBBuildModeList` skips a driver mode ID of 0 (0x7ff805360386); no bit-31 test was seen in that loop yet.
-- `_IOFBInstallMode` gives CoreDisplay's own modes IDs `0x80000000 | seed(+0xa4) + count` (0x7ff805362780..0x7ff80536279d); the seed steps by 0x1000 within 0x7000 per rebuild (0x7ff80535fb5f). So its IDs stay in Apple's reserved range, apart from ours.
-- To do: the rest of the driver-mode loop (how the ID is keyed and stored), `build_mode_list_if_needed` (0x7ff8053e301f writes 0x40000000 at +0x2c), `SLDisplayModeGetIODisplayModeID`, whether WindowServer's display preferences store a mode ID; then hash vs small sequential IDs.
+Read-only RE done 2026-12-04 (CoreDisplay 24682CF5…, SkyLight 038F2E24…, shared cache 25G241); write-up in INTERFACES "Mode IDs in user space". **Decision: IDs stay hashed and stable.** CoreDisplay restores a saved display mode by matching the saved `IODisplayModeID` first, then ignoring it; no mask, shift or index on a driver's ID was found. PR on `fix/30-mode-ids` (docs and a header comment). The issue's last item (first test boot) stays open.
 
 ### #31 HDR metadata contract
 After #30 (read-only RE).

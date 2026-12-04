@@ -90,7 +90,8 @@ ModeAttributes modeAttributes(const PublishedMode &mode);
 // setDisplayMode), and Apple reserves 0x80000000 and up.
 constexpr uint32_t kMaxPublishedModeId = 0x3fffffff;
 
-// A mode ID for a timing and variant, in 1..kMaxPublishedModeId.
+// A mode ID for a timing and variant, in 1..kMaxPublishedModeId. It must stay the same across boots and mode lists:
+// CoreDisplay restores a saved mode by matching the saved IODisplayModeID first (INTERFACES.md, "Mode IDs in user space").
 uint32_t publishedModeId(const Timing &timing, ModeVariant variant);
 
 // `wanted`, or the next free ID (wrapping to 1) when a listed mode already has it. The result is in
