@@ -30,9 +30,11 @@ struct PublishPolicy {
     HdmiSink hdmi;             // HDMI
 };
 
-// The owner's choices of 2026-12-04 (ADR-0001 Decision 3): the VRR floor is the display's own minimum, as a Mac uses it.
-// HDMI HDR10 twins go up to 120 Hz and FRL 6G x3, the fastest rate that has shown an HDR picture (RB-0006 section 5), so
-// 1440p@240 HDR over HDMI stays off until a capture shows a picture.
+// The owner's choices of 2026-12-04 (ADR-0001 Decision 3; ADR-0001 and RB-0006 are on research/m1-display-adr, #19):
+// the VRR floor is the display's own minimum, as a Mac uses it. HDMI HDR10 twins go up to 120 Hz and FRL 6G x3, the
+// fastest rate that has shown an HDR picture (RB-0006 section 4). That leaves out every HDMI HDR twin above 120 Hz, even
+// one TMDS carries (1440p@240 among them, until a capture shows a picture), and those at or below 120 Hz that need more
+// than 6G x3 (4K60 and 4K120 HDR).
 constexpr uint16_t kDefaultVrrFloorHz = 0;
 constexpr uint16_t kDefaultHdmiHdrMaxHz = 120;
 constexpr FrlRate kDefaultHdmiHdrMaxFrl = FrlRate::R6x3;

@@ -4,7 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: researc
 
 ## [Unreleased]
 - HDR metadata from macOS: nothing Apple ships in 25G241 was found sending `kIOFBHDRMetaDataAttribute`; CoreDisplay's only packet is Apple's EDR packet. Our framebuffer takes HDR static metadata from the EDID and will answer `'hdrm'` as Apple's driver does without reading the value (read-only RE of the KDK kexts and the shared cache, #31, 2026-12-04).
-- Display defaults follow the owner's choices: `defaultPublishPolicy` keeps the display's own VRR floor and offers HDMI HDR10 twins up to 120 Hz and FRL 6G x3, so 1440p@240 HDR over HDMI stays off (#43, 2026-12-04).
+- Display defaults follow the owner's choices: `defaultPublishPolicy` keeps the display's own VRR floor and offers HDMI HDR10 twins up to 120 Hz and FRL 6G x3, so HDMI HDR above 120 Hz (1440p@240 among them) or above 6G x3 (4K60 and 4K120) stays off (#43, 2026-12-04).
 - ADR-0001 rung 1A passed on hardware (2026-12-04): the identify kext ran next to the known-good stack, P1 to P6 pass; the console base's low bit is a kernel flag (#39) (`docs/LLMs/RUNG1-CANDIDATE.md`, T-0010).
 - Test-installation checklist for ADR-0001: what the first boots on disk0s5 observe for rung 0b and Q1 to Q7, a read-only observation script, and what rung 2 needs before code starts (`docs/LLMs/TEST-INSTALL-CHECKLIST.md`, 2026-12-04).
 - Mode IDs stay hashed and stable: CoreDisplay restores a saved display mode by matching its saved `IODisplayModeID` first (read-only RE of CoreDisplay and SkyLight on 25G241, #30, 2026-12-04).
