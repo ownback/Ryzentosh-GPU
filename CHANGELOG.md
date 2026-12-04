@@ -3,6 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: research → alpha → beta → stable.
 
 ## [Unreleased]
+- ADR-0001 rung 1A passed on hardware (2026-12-04): the identify kext ran next to the known-good stack, P1 to P6 pass; the console base's low bit is a kernel flag (#39) (`docs/LLMs/RUNG1-CANDIDATE.md`, T-0010).
 - Test-installation checklist for ADR-0001: what the first boots on disk0s5 observe for rung 0b and Q1 to Q7, a read-only observation script, and what rung 2 needs before code starts (`docs/LLMs/TEST-INSTALL-CHECKLIST.md`, 2026-12-04).
 - Video BIOS parser: a display path needs an encoder, a DDC record needs its full size and an entry in the GPIO table (all of it is searched, whatever its format revision), the speed record its full size, connector capabilities come from record 23 in table revision 4, table revisions have six bits, and HDMI type B is unknown: as in Apple's driver and Linux. Missing tests added (#32, 2026-12-02).
 - TMDS character rates are rounded up in the link planner, so a clock half a hertz above a limit counts as above it (#33, 2026-12-02).
