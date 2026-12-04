@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Host build of the kext-safe display code: tests, the kernel-flags compile check, and the mode tool.
-# Nothing here builds or loads a kext.
+# Host build of the kext-safe code: tests, the kernel-flags compile check, the mode tool, and the rung-1 kext bundle
+# (ADR-0001 Decision 9). Nothing here loads a kext or writes outside build/.
 
 CXX      ?= clang++
 BUILD    := build
 SRCS     := $(wildcard src/framebuffer/edid/*.cpp src/framebuffer/link/*.cpp src/framebuffer/display/*.cpp \
-              src/framebuffer/color/*.cpp src/framebuffer/vbios/*.cpp)
-HDRS     := $(wildcard src/framebuffer/*/*.h tests/host/*.h tools/edidtool/*.h)
+              src/framebuffer/color/*.cpp src/framebuffer/vbios/*.cpp) src/controller/Identify.cpp
+HDRS     := $(wildcard src/framebuffer/*/*.h src/controller/*.h tests/host/*.h tools/edidtool/*.h)
 TESTS    := $(wildcard tests/host/*.cpp) tools/edidtool/linux_capture.cpp
 WARN     := -Wall -Wextra -Werror -Wshadow
 STRICT   := $(WARN) -Wconversion -Wsign-conversion -fno-exceptions -fno-rtti -Wframe-larger-than=1024
@@ -19,7 +19,7 @@ KERNEL_H := $(SDK)/System/Library/Frameworks/Kernel.framework/Headers
 RYZENTOSH_BRIDGE_DIR ?= $(wildcard $(HOME)/Projects/Ryzentosh/logs-local/bridge/0005-display-outputs)
 export RYZENTOSH_BRIDGE_DIR
 
-.PHONY: all test kextcheck analyze show live clean
+.PHONY: all test kextcheck kext symbols kclink analyze show live clean
 
 all: test kextcheck
 
@@ -46,6 +46,38 @@ kextcheck: $(KEXT_OBJS)
 	@nm -u $(BUILD)/kext/display.o | grep -vE '^$$|___stack_chk_(fail|guard)|_memcpy|_memset|_bzero' && \
 	  { echo "unexpected kernel dependency"; exit 1; } || echo "kextcheck: compiles with kernel flags, no unexpected dependencies"
 	@! nm $(BUILD)/kext/display.o | grep -E '__GLOBAL__sub_I|__cxx_global' || { echo "static initializer"; exit 1; }
+
+# The rung-1 kext (RyzentoshGPU.kext, OpenCore injection only). Only the sources it uses: the VBIOS parser, the
+# identification logic and the IOKit class. -fapple-kext for the IOKit C++ ABI.
+KEXT      := $(BUILD)/RyzentoshGPU.kext
+KEXT_SRCS := src/framebuffer/vbios/AtomBios.cpp src/controller/Identify.cpp src/controller/RyzentoshGPUIdentify.cpp
+KEXT_BIN_OBJS := $(patsubst src/%.cpp,$(BUILD)/kextbin/%.o,$(KEXT_SRCS)) $(BUILD)/kextbin/kext/kmod_info.o
+KFLAGS    := -arch x86_64 -mkernel -fno-builtin -nostdinc -DKERNEL -isysroot $(SDK) -isystem $(KERNEL_H) \
+             -isystem $(shell $(CXX) -print-resource-dir)/include -O2 -g
+$(BUILD)/kextbin/%.o: src/%.cpp $(HDRS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(STD) -fapple-kext $(STRICT) $(KFLAGS) -c $< -o $@
+$(BUILD)/kextbin/kext/kmod_info.o: src/kext/kmod_info.c
+	@mkdir -p $(dir $@)
+	clang $(WARN) $(KFLAGS) -c $< -o $@
+
+kext: $(KEXT)
+$(KEXT): $(KEXT_BIN_OBJS) src/kext/Info.plist
+	@rm -rf $@ && mkdir -p $@/Contents/MacOS
+	$(CXX) -arch x86_64 -Xlinker -kext -nostdlib -lkmodc++ -lkmod -lcc_kext -isysroot $(SDK) $(KEXT_BIN_OBJS) \
+	  -o $@/Contents/MacOS/RyzentoshGPU
+	cp src/kext/Info.plist $@/Contents/Info.plist
+	plutil -lint -s $@/Contents/Info.plist
+	@echo "kext: $@ (not signed; OpenCore injection does not need a signature)"
+
+# Every undefined symbol of the kext is exported by a library its Info.plist declares, in the pinned KDK (local only).
+KDK ?= /Library/Developer/KDKs/KDK_26.7.1_25G241.kdk
+symbols: $(KEXT)
+	tools/kext/check_symbols.sh $(KEXT) "$(KDK)"
+
+# OpenCore's own linker on a copy of the boot KC (local only, see tools/kext/kclink.sh). Never touches /System.
+kclink: $(KEXT)
+	tools/kext/kclink.sh $(KEXT)
 
 analyze: $(SRCS) $(HDRS)
 	$(CXX) $(STD) --analyze -Xclang -analyzer-werror -Xclang -analyzer-output=text $(SRCS)

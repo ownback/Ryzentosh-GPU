@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026 ownback and the Ryzentosh contributors.
+//
+// Rung-1 identification logic. The property bytes follow IOPCIFamily's layout; the values are this machine's public
+// PCI facts (bus 3, 1002:744c, BAR sizes) or invented. No VBIOS bytes: the parser's own tests cover images.
+
+#include "check.h"
+
+#include "../../src/controller/Identify.h"
+
+#include <cstring>
+#include <vector>
+
+using namespace rgpu;
+
+namespace {
+
+using Bytes = std::vector<uint8_t>;
+
+void be32(Bytes *b, uint32_t v)
+{
+    b->push_back(static_cast<uint8_t>(v >> 24));
+    b->push_back(static_cast<uint8_t>(v >> 16));
+    b->push_back(static_cast<uint8_t>(v >> 8));
+    b->push_back(static_cast<uint8_t>(v));
+}
+
+// One "assigned-addresses" entry: phys.hi, phys.mid, phys.lo, size.hi, size.lo.
+void entry(Bytes *b, uint32_t hi, uint64_t base, uint64_t size)
+{
+    be32(b, hi);
+    be32(b, static_cast<uint32_t>(base >> 32));
+    be32(b, static_cast<uint32_t>(base));
+    be32(b, static_cast<uint32_t>(size >> 32));
+    be32(b, static_cast<uint32_t>(size));
+}
+
+// phys.hi for bus 3, device 0, function 0: space in bits 25:24, prefetchable bit 30, register in the low byte.
+constexpr uint32_t hiFor(uint32_t space, bool prefetch, uint8_t reg)
+{
+    return (prefetch ? 0x40000000u : 0u) | (space << 24) | (3u << 16) | reg;
+}
+
+Bytes gpuBars()
+{
+    Bytes b;
+    entry(&b, hiFor(3, true, 0x10), 0xc80000000ull, 0x40000000ull); // VRAM aperture, 1 GiB
+    entry(&b, hiFor(3, true, 0x18), 0xcc0000000ull, 0x10000000ull); // 256 MiB
+    entry(&b, hiFor(1, false, 0x20), 0x1000, 0x100);                 // I/O
+    entry(&b, hiFor(2, false, 0x24), 0xdfb00000ull, 0x100000ull);     // registers, 1 MiB
+    entry(&b, hiFor(2, true, 0x30), 0xdfc00000ull, 0x20000ull);       // expansion ROM
+    return b;
+}
+
+} // namespace
+
+TEST(identify_pci_location)
+{
+    PciLocation at = {};
+    const uint8_t reg[] = {0x00, 0x03, 0x00, 0x00, 0, 0, 0, 0}; // bus 3, device 0, function 0
+    CHECK(parsePciLocation(reg, sizeof(reg), &at));
+    CHECK_EQ(at.bus, 3);
+    CHECK_EQ(at.device, 0);
+    CHECK_EQ(at.function, 0);
+    const uint8_t other[] = {0x00, 0x14, 0x0b, 0x10}; // bus 0x14, device 1, function 3, register 0x10
+    CHECK(parsePciLocation(other, sizeof(other), &at));
+    CHECK_EQ(at.bus, 0x14);
+    CHECK_EQ(at.device, 1);
+    CHECK_EQ(at.function, 3);
+    const uint8_t top[] = {0xff, 0xff, 0xff, 0xff};
+    CHECK(parsePciLocation(top, sizeof(top), &at));
+    CHECK_EQ(at.bus, 0xff);
+    CHECK_EQ(at.device, 0x1f);
+    CHECK_EQ(at.function, 7);
+    CHECK(!parsePciLocation(reg, 3, &at));
+    CHECK(!parsePciLocation(nullptr, 8, &at));
+    CHECK(!parsePciLocation(reg, sizeof(reg), nullptr));
+}
+
+TEST(identify_pci_cells)
+{
+    uint32_t v = 0;
+    const uint8_t vendor[] = {0x02, 0x10, 0x00, 0x00};
+    const uint8_t device[] = {0x4c, 0x74, 0x00, 0x00};
+    const uint8_t classCode[] = {0x00, 0x00, 0x03, 0x00};
+    CHECK(readPciCell(vendor, sizeof(vendor), &v));
+    CHECK_EQ(v, 0x1002u);
+    CHECK(readPciCell(device, sizeof(device), &v));
+    CHECK_EQ(v, 0x744cu);
+    CHECK(readPciCell(classCode, sizeof(classCode), &v));
+    CHECK_EQ(v, 0x030000u);
+    CHECK(!readPciCell(vendor, 2, &v));
+    CHECK(!readPciCell(nullptr, 4, &v));
+}
+
+TEST(identify_assigned_addresses)
+{
+    const Bytes b = gpuBars();
+    PciBar bars[kMaxPciBars] = {};
+    CHECK_EQ(parseAssignedAddresses(b.data(), b.size(), bars, kMaxPciBars), size_t(5));
+    CHECK_EQ(bars[0].configRegister, 0x10);
+    CHECK_EQ(bars[0].space, 3);
+    CHECK(bars[0].prefetchable);
+    CHECK_EQ(bars[0].base, 0xc80000000ull);
+    CHECK_EQ(bars[0].length, 0x40000000ull);
+    CHECK_EQ(bars[2].space, 1);
+    CHECK(!bars[2].prefetchable);
+    CHECK_EQ(bars[3].configRegister, 0x24);
+    CHECK_EQ(bars[3].space, 2);
+    CHECK_EQ(bars[3].base, 0xdfb00000ull);
+    CHECK_EQ(bars[4].configRegister, 0x30);
+
+    // Room for fewer: the first ones, no write past max.
+    PciBar two[3] = {};
+    two[2].configRegister = 0xee;
+    CHECK_EQ(parseAssignedAddresses(b.data(), b.size(), two, 2), size_t(2));
+    CHECK_EQ(two[1].configRegister, 0x18);
+    CHECK_EQ(two[2].configRegister, 0xee);
+
+    // A trailing partial entry is ignored; every cut length decodes only whole entries.
+    for (size_t cut = 0; cut <= b.size(); cut++) {
+        PciBar out[kMaxPciBars] = {};
+        CHECK_EQ(parseAssignedAddresses(b.data(), cut, out, kMaxPciBars), cut / 20);
+    }
+
+    // A zero-length entry is skipped, not counted.
+    Bytes withEmpty;
+    entry(&withEmpty, hiFor(3, true, 0x10), 0xc80000000ull, 0);
+    entry(&withEmpty, hiFor(2, false, 0x24), 0xdfb00000ull, 0x100000ull);
+    PciBar out[kMaxPciBars] = {};
+    CHECK_EQ(parseAssignedAddresses(withEmpty.data(), withEmpty.size(), out, kMaxPciBars), size_t(1));
+    CHECK_EQ(out[0].configRegister, 0x24);
+
+    // A size above 4 GiB uses size.hi.
+    Bytes big;
+    entry(&big, hiFor(3, true, 0x10), 0x8000000000ull, 0x600000000ull);
+    CHECK_EQ(parseAssignedAddresses(big.data(), big.size(), out, kMaxPciBars), size_t(1));
+    CHECK_EQ(out[0].length, 0x600000000ull);
+
+    CHECK_EQ(parseAssignedAddresses(nullptr, 100, out, kMaxPciBars), size_t(0));
+    CHECK_EQ(parseAssignedAddresses(b.data(), b.size(), nullptr, kMaxPciBars), size_t(0));
+}
+
+TEST(identify_console_placement)
+{
+    const Bytes b = gpuBars();
+    PciBar bars[kMaxPciBars] = {};
+    const size_t n = parseAssignedAddresses(b.data(), b.size(), bars, kMaxPciBars);
+    ConsolePlacement place;
+
+    // 2560x1440 at 32 bpp, 1 MiB into the VRAM aperture.
+    CHECK(placeConsole(0xc80100000ull, 10240, 1440, bars, n, &place));
+    CHECK(place.inside);
+    CHECK_EQ(place.configRegister, 0x10);
+    CHECK_EQ(place.offset, 0x100000ull);
+    CHECK_EQ(place.bytes, 10240ull * 1440);
+
+    // Exactly filling the end of the aperture is inside; one byte more is not.
+    const uint64_t end = 0xc80000000ull + 0x40000000ull;
+    CHECK(placeConsole(end - 10240ull * 1440, 10240, 1440, bars, n, &place));
+    CHECK(place.inside);
+    CHECK(placeConsole(end - 10240ull * 1440 + 1, 10240, 1440, bars, n, &place));
+    CHECK(!place.inside);
+    // The aperture's end is the next BAR's base: there it lies in that BAR.
+    CHECK(placeConsole(end, 10240, 1440, bars, n, &place));
+    CHECK(place.inside);
+    CHECK_EQ(place.configRegister, 0x18);
+    CHECK_EQ(place.offset, 0ull);
+
+    // Below every BAR, and in the I/O BAR's numbers: not inside a memory BAR.
+    CHECK(placeConsole(0x80000000ull, 10240, 1440, bars, n, &place));
+    CHECK(!place.inside);
+    CHECK(placeConsole(0x1000, 0x10, 1, bars, n, &place));
+    CHECK(!place.inside);
+
+    // In the register BAR (a 32-bit memory BAR) when it fits there.
+    CHECK(placeConsole(0xdfb00000ull, 0x1000, 0x10, bars, n, &place));
+    CHECK(place.inside);
+    CHECK_EQ(place.configRegister, 0x24);
+
+    // No size, an overflowing size, no BARs.
+    CHECK(!placeConsole(0xc80000000ull, 0, 1440, bars, n, &place));
+    CHECK(!placeConsole(0xc80000000ull, 10240, 0, bars, n, &place));
+    CHECK(!placeConsole(0xc80000000ull, UINT64_MAX / 2, 3, bars, n, &place));
+    CHECK(placeConsole(0xc80000000ull, 10240, 1440, nullptr, 0, &place));
+    CHECK(!place.inside);
+    CHECK(!placeConsole(0xc80000000ull, 10240, 1440, bars, n, nullptr));
+}
+
+TEST(identify_vfct_statuses)
+{
+    IdentifyResult r;
+    CHECK(identifyFromVfct(nullptr, 0, 0x1002, 0x744c, nullptr, &r) == IdentifyStatus::NoVfct);
+    CHECK(r.status == IdentifyStatus::NoVfct);
+    const uint8_t notVfct[] = {'S', 'S', 'D', 'T', 0, 0, 0, 0};
+    CHECK(identifyFromVfct(notVfct, sizeof(notVfct), 0x1002, 0x744c, nullptr, &r) == IdentifyStatus::NoVfct);
+    CHECK(identifyFromVfct(notVfct, 3, 0x1002, 0x744c, nullptr, &r) == IdentifyStatus::NoVfct);
+
+    // A VFCT table whose only image is for another device.
+    Bytes t(0x4c, 0);
+    std::memcpy(&t[0], "VFCT", 4);
+    t[0x34] = 0x4c;
+    Bytes header(28, 0);
+    header[12] = 0x02;
+    header[13] = 0x10;
+    header[14] = 0x4e; // 1002:164e, the iGPU
+    header[15] = 0x16;
+    const Bytes junk(0x400, 0x5a);
+    header[24] = static_cast<uint8_t>(junk.size());
+    header[25] = static_cast<uint8_t>(junk.size() >> 8);
+    t.insert(t.end(), header.begin(), header.end());
+    t.insert(t.end(), junk.begin(), junk.end());
+    Bytes end(28, 0);
+    t.insert(t.end(), end.begin(), end.end());
+    const uint32_t total = static_cast<uint32_t>(t.size());
+    t[4] = static_cast<uint8_t>(total);
+    t[5] = static_cast<uint8_t>(total >> 8);
+    CHECK(identifyFromVfct(t.data(), t.size(), 0x1002, 0x744c, nullptr, &r) == IdentifyStatus::NoImage);
+    CHECK_EQ(r.imageLength, size_t(0));
+
+    // The same table asked for the iGPU: an image is found, and the parser refuses junk without 55 AA.
+    CHECK(identifyFromVfct(t.data(), t.size(), 0x1002, 0x164e, nullptr, &r) == IdentifyStatus::ParseFailed);
+    CHECK_EQ(r.imageLength, junk.size());
+    CHECK(r.vbiosError == VbiosError::BadSignature);
+    CHECK(!r.idMatches);
+    CHECK_EQ(r.info.pathCount, 0);
+
+    CHECK(identifyFromVfct(t.data(), t.size(), 0x1002, 0x744c, nullptr, nullptr) == IdentifyStatus::NoVfct);
+}
+
+TEST(identify_names)
+{
+    CHECK(std::strcmp(identifyStatusName(IdentifyStatus::Ok), "ok") == 0);
+    CHECK(std::strcmp(identifyStatusName(IdentifyStatus::NoImage), "no image for this device in VFCT") == 0);
+    CHECK(std::strcmp(vbiosErrorName(VbiosError::BadTable), "table missing or out of bounds") == 0);
+    CHECK(std::strcmp(connectorName(VbiosConnector::DisplayPort), "DP") == 0);
+    CHECK(std::strcmp(connectorName(VbiosConnector::HdmiA), "HDMI") == 0);
+    CHECK(std::strcmp(transmitterName(0), "A") == 0);
+    CHECK(std::strcmp(transmitterName(4), "E") == 0);
+    CHECK(std::strcmp(transmitterName(6), "G") == 0);
+    CHECK(std::strcmp(transmitterName(7), "?") == 0);
+    CHECK(std::strcmp(transmitterName(0xff), "?") == 0);
+    CHECK(std::strcmp(identifyStatusName(static_cast<IdentifyStatus>(99)), "?") == 0);
+    CHECK(std::strcmp(vbiosErrorName(static_cast<VbiosError>(99)), "?") == 0);
+    CHECK(std::strcmp(connectorName(static_cast<VbiosConnector>(99)), "?") == 0);
+}
