@@ -3,6 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: research → alpha → beta → stable.
 
 ## [Unreleased]
+- Test-installation checklist for ADR-0001: what the first boots on disk0s5 observe for rung 0b and Q1 to Q7, a read-only observation script, and what rung 2 needs before code starts (`docs/LLMs/TEST-INSTALL-CHECKLIST.md`, 2026-12-04).
 - Video BIOS parser: a display path needs an encoder, a DDC record needs its full size and an entry in the GPIO table (all of it is searched, whatever its format revision), the speed record its full size, connector capabilities come from record 23 in table revision 4, table revisions have six bits, and HDMI type B is unknown: as in Apple's driver and Linux. Missing tests added (#32, 2026-12-02).
 - TMDS character rates are rounded up in the link planner, so a clock half a hertz above a limit counts as above it (#33, 2026-12-02).
 - ADR-0001 rung 1: RyzentoshGPU.kext with the test-only `RyzentoshGPUIdentify` (own match category, `-rgpuidentify` gate, `-rgpuoff` kill switch) that identifies the RX 7900 XTX from IORegistry, ACPI VFCT and boot-console data without touching the GPU; host tests; `make kext`, `make symbols`, `make kclink` (OpenCore's injector on a copy of the boot KC). RB-0009 reads the phxboot daemon through for a rung-1 boot; `docs/LLMs/RUNG1-CANDIDATE.md` describes the EFI candidate (2026-12-04).
