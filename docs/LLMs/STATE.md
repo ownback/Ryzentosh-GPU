@@ -41,17 +41,9 @@ touches Identify.
 Merged: PR #33, squash fca43ef. Every rule named in the issue and the ones its Fable check found next to them have a test; TMDS character rates are rounded up.
 
 ### #32 VBIOS assumptions and tests
-PR #34 (draft, `fix/32-vbios-checks`): the tests, the differences decided from Apple's driver and Linux, PROVENANCE. INTERFACES "Firmware tables" has what was settled from the KDK and live. Left open in the issue: the fallback for a GPU without a VFCT entry, the iGPU's address, byte sum and mapping, the hardware side of lines and pins.
-- Fable (claude-fable-5-2/high) on b652057 (code = 42d79b7, CI run 46771203545 green; on b652057 CI 47357126540 green, "PR labels" 47357123077 `startup_failure`): **"ready after B1 and B2"**. The first attempt (2026-12-02 local) hit the weekly limit, the second (2026-12-04 ~15:40) was cut off by the reboot.
-  - B1 fixed: a DDC id is looked up in the whole GPIO table (content revision 1, any format revision, no cap), as Linux and Apple's DC do; the copy holds 64 entries and `gpioTableEntries` says how many the table has.
-  - B2 fixed: `ground_truth_vbios` checks `hasDdc`, `hasHpd` and both GPIO entries on the iGPU's paths too.
-  - D1–D6 (INTERFACES "Firmware tables", this file) and the four surviving mutants (GPIO bits, format mask, 16-bit encoder/tag, line above 7) have fixes and tests.
-  - Fable delta pass on 76794ae: **"ready"**, with non-blocking notes. Fixed after it: the GPIO table's content byte is compared whole, as in Linux and Apple's DC (it was masked to six bits); tests for a 300-entry table and encoder 0x0020; the ground truth prints counts.
-  - Fable on a81d183: **"ready"**. `ground_truth_vbios` run once on a81d183 with the private VFCT dump from #27: **pass** (dGPU 4 paths, 21 GPIO entries; iGPU 2 paths, 10 GPIO entries).
-  - After that (Orchestrator, from the rung-1 review): a table without an iGPU image (this boot: iGPU off in the BIOS) made the iGPU half fail as if the parser were wrong. It is now a skip with that reason. On this boot's live VFCT (read through a pipe, nothing stored): dGPU half passes, iGPU half skipped; the old form failed there. A pass on the dump and a skip on the live table are both expected.
-- Keep #34's interfaces stable once reviewed: a second GPU Lead (rung 1 identification kext) uses the parser.
+Merged: PR #34, squash 9f6ad9e (2026-12-04, after #36; rebased on 91cb670, parser code identical to the reviewed head). Fable claude-fable-5-2/high "ready" on the final code. A DDC id is looked up in the whole GPIO table (content revision byte 1, any format revision), the copy holds 64 entries, `gpioTableEntries` gives the table's count. `ground_truth_vbios` run once on the private VFCT dump from #27: pass (dGPU 4 paths, 21 GPIO entries; iGPU 2 paths, 10). A table without an iGPU image skips the iGPU half (this boot's live table: dGPU pass, iGPU skip). #32 stays open: the fallback for a GPU without a VFCT entry, the iGPU's address, byte sum and mapping, the hardware side of lines and pins; no record cap (Linux stops at 256 records); one old `findVfctImage` mutant (device id on its low byte).
 
-### After #34 is handed over, before #30 (owner, 2026-12-04, control-plane DECISIONS "GPU display choices")
+### After #31 (owner, 2026-12-04, control-plane DECISIONS "GPU display choices"; order from the Orchestrator)
 - (a) Check main follows: VRR floor = the EDID's 48 Hz (`PublishPolicy.vrrFloorHz` 0 means the display's own minimum), and HDMI 240 Hz offers no HDR twin by default (`hdmiHdrMaxHz`, `hdmiHdrMaxFrl`). Note: there is no default policy object yet; a test per rule if something is missing.
 - (b) Record the answers in ADR-0001 on `research/m1-display-adr` (#19, now this Lead's branch, stays draft): VRR floor 48 Hz as reported; HDMI HDR@240 off until a capture shows a picture; test installation: plan only, by the EFI Lead; firmware source still open.
 
