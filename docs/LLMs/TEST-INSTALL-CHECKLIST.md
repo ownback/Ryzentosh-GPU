@@ -1,0 +1,274 @@
+# Test installation (disk0s5): what the first boots must observe
+
+Written by the GPU Lead for the Root Orchestrator, 2026-12-04. For each ADR-0001 Decision-1 question (Q1 to Q7) and
+for rung 0b this file lists what the first boots of the test installation must observe, with exact commands. It ends
+with what rung 2 needs before code starts. **Nothing here has been run.** Every command is read-only, except that the
+script in §3 writes its own output directory on the test installation.
+
+Sources: the installation plan [RB-TEST-INSTALL](https://github.com/ownback/Ryzentosh-EFI/pull/22) (Ryzentosh-EFI PR
+#22, head 455d8db; its section numbers are used below); ADR-0001 on `research/m1-display-adr` (PR #19; Decision 1 and
+the Q table, Decisions 5, 6 and 9); [RB-0009](re/RB-0009-phxboot-readthrough.md); [RUNG1-CANDIDATE](RUNG1-CANDIDATE.md).
+Marks as in the ADR: [V] verified, [I] inferred, [O] from Vermilion's notes, not checked by us. ADR text is not changed
+by this file.
+
+## 1. The boots, and who observes what
+
+The installation runs through the test-install EFI (T-EFI): the live tree minus `VermilionBoot`, `VermilionTrust` and
+`VermilionAudio`, `Timeout 0`, `AllowSetDefault` false, the daily entry hidden (RB-TEST-INSTALL §2.3). Its boot-args
+keep `-v`, so the kernel's text console is drawn on the GOP framebuffer before any graphics driver runs.
+
+| Boot | Through | What can observe | Questions it answers |
+|---|---|---|---|
+| **B1–B3**, installer phases (1 to 3 restarts) | T-EFI | the owner's eyes only; the installer writes `/var/log/install.log` on disk6 | 0b (first look) |
+| **C**, first boot of the new installation, Setup Assistant | T-EFI | the owner's eyes; **with a picture**, the owner runs the script of §3 once at the end of O6, in this same boot | 0b, Q3, Q6, baselines for Q4, Q5, Q7 |
+| **C′**, only if C was dark: the auto-login boot of O7′ | T-EFI (second window) | the script of §3, started at login next to the boot reporter (no owner input), with the start date of boot C so it reads both boots | the same as C |
+| **D**, every later boot (rung 1B, the Q7 probe, rung 2) | a route-(i) window (§7) | the script of §3 plus that rung's own evidence | Q4, Q5, Q7, rungs |
+
+**What the owner reports at each of B1–B3 and C** (by phone or afterwards; this is rung 0b's first result):
+
+1. Which entry was picked, and whether the hidden daily entry stayed hidden.
+2. After the picker: verbose text on the screen, yes or no.
+3. After the text: one of
+   - a graphical screen (Apple logo with progress bar, installer, Setup Assistant), at what resolution it looks like;
+   - **dark** (backlight on or off), and roughly how many seconds after the text started;
+   - the text stays and nothing else happens for more than 10 minutes.
+4. Any restart that wasn't expected, any error screen.
+
+The text alone says nothing about IONDRV: the kernel console draws it without a graphics driver. A graphical screen after
+it does: WindowServer then has a framebuffer, and in this boot only IONDRV can provide one [I].
+
+## 2. Running the commands, and reading them back
+
+- **Where they run:** inside the test installation, as its admin user. No `sudo`, no mount, no NVRAM or ESP write. Output
+  goes to `/Users/Shared/rgpu-observe/<time>/` on disk6's Data volume.
+- **How the script gets there** (proposal; the Orchestrator decides):
+  - With a picture in boot C: the Orchestrator copies the script to the scratch volume `Ryzentosh-Installer` on disk6 at
+    O4, before phase A. That volume is in disk6, so it is mounted in boot C, and it is removed only at §6.A [I]. The
+    owner opens Terminal (Cmd+Space, "Terminal") and types one line: `sh /Volumes/Ryzentosh-Installer/rgpu-observe.sh`.
+  - Dark (boot C′): the Orchestrator places the script on disk6 together with the offline account and the boot reporter
+    (RB-TEST-INSTALL §5), started by a LaunchAgent at login with the argument `<date of boot C>`.
+- **Reading back** in the daily installation (booted F8 → USB), as RB-TEST-INSTALL §5 already plans:
+
+  ```
+  diskutil apfs list                               # find disk6's Data volume (partition offset 616562688000)
+  diskutil mount readOnly <disk6 Data volume>
+  ditto "/Volumes/<mount>/Users/Shared/rgpu-observe" <control plane>/logs-local/test-install/
+  diskutil unmount <disk6 Data volume>
+  ```
+
+- **Privacy:** the output holds volume UUIDs, display identifiers (vendor, product, serial in the WindowServer
+  preferences and `system_profiler`), the host and user name. It stays in `logs-local/`. The PR gets a summary with the
+  values the questions need, never the raw files.
+- **zsh note:** in zsh, `log` is a builtin. Single commands typed in zsh use `/usr/bin/log` (the script runs under `sh`,
+  where plain `log` works, but it uses the full path too).
+
+## 3. The observation script
+
+Read-only. A copy with only `OUT` moved to a temporary folder ran on the daily installation (25G241) in 11 s with no
+error output [V, 2026-12-04]. There it gives the known-good's picture, which doubles as a control: `vermilion-traces.txt`
+has 109 lines, `ioreg-iondrv.txt` is empty, `kmutil-aux.txt` lists `org.vermilion.accel`, `kernel-kc.txt` has both KC
+lines, and `ws-pids.txt` lists two WindowServer instances (consistent with the daemon's one restart, RB-0009). The test
+output was deleted afterwards.
+
+```sh
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Ryzentosh-GPU: read-only observations in the test installation (docs/LLMs/TEST-INSTALL-CHECKLIST.md).
+# Writes only below $OUT. No sudo, no mount, no NVRAM or ESP write.
+# Usage: sh rgpu-observe.sh [start-date]    no argument: this boot; "2026-12-05": every boot since then
+set -u
+START="${1:-}"
+OUT="/Users/Shared/rgpu-observe/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$OUT" && cd "$OUT" || exit 1
+logq() {
+    if [ -n "$START" ]; then /usr/bin/log show --start "$START" --style compact --predicate "$1"
+    else /usr/bin/log show --last boot --style compact --predicate "$1"; fi
+}
+
+# This boot (Q6)
+{ sw_vers -buildVersion; sysctl -n kern.boottime; sysctl -n kern.bootargs; csrutil status; } > boot.txt 2>&1
+nvram phxfb-squat > nvram-squat.txt 2>&1        # read; NVRAM is shared, expected: still set
+diskutil info / > root-volume.txt 2>&1
+mount > mounts.txt
+
+# Kexts and collections (Q4, Q6, Q7)
+kmutil showloaded --list-only > kmutil-loaded.txt 2>&1
+kmutil showloaded --collection aux --list-only > kmutil-aux.txt 2>&1
+ls -l /Library/KernelCollections /Library/Extensions > collections.txt 2>&1
+
+# Graphics in the IORegistry (0b, Q5, Q7)
+ioreg -l -w0 -r -c IONDRVFramebuffer > ioreg-iondrv.txt
+ioreg -l -w0 -r -c IOFramebuffer > ioreg-iofb.txt
+ioreg -l -w0 -r -d2 -n VGA@0 > ioreg-vga.txt     # two nubs have this name; the GPU is "pcidebug" = "3:0:0"
+ioreg -l -w0 -r -c IODisplayConnect > ioreg-display.txt
+ioreg -l -w0 | grep -E 'Phx|NMX|vermilion' > vermilion-traces.txt   # expected: empty
+system_profiler SPDisplaysDataType -json > displays.json 2>&1
+
+# WindowServer and kernel timing (0b, Q3; baselines for T-0002 and T-0003)
+logq 'process == "WindowServer"' > ws-all.txt
+logq 'process == "WindowServer" AND (eventMessage CONTAINS "GPU: FB" OR eventMessage CONTAINS[c] "compositor")' > ws-key.txt
+sed -nE 's/.* WindowServer\[([0-9]+):.*/\1/p' ws-all.txt | sort -un > ws-pids.txt
+logq 'process == "kernel" AND eventMessage CONTAINS "Darwin Kernel Version"' > kernel-banner.txt
+logq 'process == "kernel" AND (eventMessage CONTAINS "Loading Aux KC" OR eventMessage CONTAINS "Loading Pageable KC")' > kernel-kc.txt
+logq 'process == "kernel" AND (sender == "IONDRVSupport" OR sender == "IOGraphicsFamily")' > kernel-iographics.txt
+logq 'process == "kernel"' | head -n 40 > kernel-first.txt
+
+# Installation, crashes, stored display settings (phase C, rung 2 comparison)
+tail -n 200 /var/log/install.log > install-tail.txt 2>&1
+ls -l /var/db/.AppleSetupDone > setup-done.txt 2>&1
+ls -l /Library/Logs/DiagnosticReports > diagnostics.txt 2>&1
+cp /Library/Preferences/com.apple.windowserver*.plist . 2>/dev/null
+cp "$HOME"/Library/Preferences/ByHost/com.apple.windowserver*.plist . 2>/dev/null
+echo "$OUT"
+```
+
+With a start date, `ws-pids.txt` and `kernel-first.txt` cover every boot since then; `kernel-banner.txt` gives each
+boot's start, so the lines can be split per boot.
+
+## 4. Rung 0b: IONDRV on GOP without VermilionBoot
+
+**Question.** Does IONDRV give a desktop on this card under 25G241 when nothing squats the `IOFramebuffer` category?
+Never observed by us [V]; Vermilion's notes describe a registered firmware framebuffer before the squat existed [O]. The
+installation answers it (RB-TEST-INSTALL §2.4, §5).
+
+**Facts it rests on.** The GPU nub's `IOName` is `display` [V, live ioreg], so IONDRV's name personality (score 20000) is
+the one that should match, not the PCI-class one (score 0) [I]. NVRAM `phxfb-squat` stays set; without VermilionBoot
+nothing reads it [I, RB-0009].
+
+| # | Observation | Where (§3 file, or the owner) | Pass |
+|---|---|---|---|
+| 0b.1 | A graphical screen after the verbose text in B1–B3 and C | owner report (§1) | yes, in C at least |
+| 0b.2 | Exactly one `IONDRVFramebuffer`, a child of the GPU nub (`pcidebug` 3:0:0), with `IOMatchCategory` = `IOFramebuffer` | `ioreg-iondrv.txt`, `ioreg-vga.txt` | present |
+| 0b.3 | Which IONDRV personality won: `IONameMatched` = `display` and `IOProbeScore` 20000, or the class match with 0 | `ioreg-iondrv.txt` | recorded (needed for Q7) |
+| 0b.4 | IONDRV's mode: width, height, row bytes, depth (properties of the `IONDRVFramebuffer` and its display) | `ioreg-iondrv.txt`, `ioreg-display.txt`, `displays.json` | equal to rung 1A's `Console` (or recorded, if 1A hasn't run) |
+| 0b.5 | No Vermilion: no `Phx*` or `NMX*` object, no `org.vermilion.*` kext | `vermilion-traces.txt` (empty), `kmutil-loaded.txt` | none |
+| 0b.6 | WindowServer: `GPU: FB: 1 of 1 opened`, `Software compositor activated.` once, one WindowServer PID | `ws-key.txt`, `ws-pids.txt` | all three |
+| 0b.7 | One display in `system_profiler`, at the GOP resolution, one mode offered | `displays.json` | recorded |
+| 0b.8 | Anything IONDRV or IOGraphics logs in the kernel (may be nothing) | `kernel-iographics.txt` | recorded |
+
+**If it's dark.** Record at which point (0b.1). Boot C′ then tells the failing layer: no `IONDRVFramebuffer` (IONDRV didn't
+attach), or one exists but WindowServer logs no `GPU: FB` line (WindowServer didn't take it), or both are there and the
+screen is still dark (scanout). Each is a finding for ADR-0001. GPU work then continues only blind (RB-TEST-INSTALL §5),
+which also blocks rung 2 (§6).
+
+**Optional, when time allows in boot C:** the 30-minute use of T-0002 (which apps fail or degrade, the poster and
+wallpaper extensions, the modes offered). With IONDRV this is the software-compositor baseline that rung 2 is compared
+against.
+
+## 5. Decision-1 questions Q1 to Q7
+
+### Q1: does Recovery via the known-good show a picture?
+
+**Not observed in the test installation.** Q1 is about the known-good's Recovery (USB EFI with VermilionBoot, and
+`phxfb-squat` set). The test installation's Recovery (on disk6) is not started through the T-EFI either (RB-TEST-INSTALL
+§8: never Recovery from the T-EFI; ADR-0001: never Recovery from a candidate). Q1 stays the owner's optional look of
+ADR-0001 owner decision point 1: USB → Recovery, look, hold the power button if dark. The only record is the owner's
+"picture" or "dark" (Recovery keeps no log that the daily installation can read).
+
+### Q2: what does the known-good show when its auxiliary kext doesn't load?
+
+**Not observed here.** Answered from Vermilion's notes [O] (dark, reachable over the network). The test installation has
+no Vermilion stack, so it can't reproduce that case.
+
+### Q3: how long does WindowServer wait for a framebuffer?
+
+**Observed in C (or C′) as a control measurement.** In six known-good boots the first WindowServer opened one framebuffer
+8.0 to 9.4 s after its first log line [V], and that it was waiting is [I]. With IONDRV the framebuffer exists from the
+system KC's matching on, before WindowServer starts [I]. If the gap then shrinks to near zero, the known-good's gap was
+waiting, and Decision 5's deadline is the first WindowServer's wait.
+
+| Observation | From |
+|---|---|
+| Time of the kernel banner (boot start) | `kernel-banner.txt`, `kernel-first.txt` |
+| WindowServer's first line, and its `GPU: FB: n of m opened` line, per PID | `ws-all.txt`, `ws-key.txt` |
+| Compositor line and its time | `ws-key.txt` |
+
+There is no aux KC in a fresh installation, so `kernel-kc.txt` should show only the pageable (system) KC line [I]. The
+aux KC time is measured again in the Q7 probe boot (§6).
+
+### Q4: can a saved auxiliary KC be put back, and from where?
+
+**First boots record the baseline; the restore itself is tried once in a later boot (§6, item 6).**
+
+| Observation | From | Expected |
+|---|---|---|
+| No auxiliary KC yet | `collections.txt` | no `AuxiliaryKernelExtensions.kc` |
+| Nothing in the aux collection | `kmutil-aux.txt` | empty |
+| Nothing in `/Library/Extensions` but Apple's | `collections.txt` | recorded |
+
+On the daily installation the auxiliary KC is one file on the Data volume, `/Library/KernelCollections/AuxiliaryKernelExtensions.kc`;
+Preboot holds only the boot KC [V, read-only `ls`/`find`, 2026-12-04]. So "put back" is plausibly a file copy plus
+whatever kernelmanagerd and the approval database keep [I]. Where from: (1) inside the test installation when it boots to
+a session; (2) offline from the daily installation, writing only to disk6 (the same kind of write as the fstab and the
+offline account, owner-approved) [I]. `kmutil trigger-panic-medic` needs Recovery, which the rules above exclude.
+
+### Q5: does a core that gives the device back let IONDRV attach again?
+
+**Not observed by the first boots;** it needs option (c)'s core. The first boots give its precondition: 0b.2 and 0b.3
+(IONDRV can drive this card at all, and with which personality). **Before any Q5 boot:** read IOPCIFamily's detach path
+in the KDK. The rung-1 review found that IOPCIFamily marks a nub for a hardware reset when a terminated client detaches
+and resets it at the next matching pass if the nub has no client then (`IOPCIDevice::detachFromChild`, `getResources`).
+Whether a `kIOServiceTerminateWithRematch` hand-back hits that reset before IONDRV attaches decides whether Q5 can be
+tried on this GPU at all. Q5 matters only if Q7 rules out option (b).
+
+### Q6: a separate test installation
+
+**The first boots verify it.**
+
+| Observation | From | Expected |
+|---|---|---|
+| macOS 25G241 | `boot.txt` | `25G241` |
+| Booted from disk6's group | `root-volume.txt`; from the daily: `diskutil apfs list` | the container on disk0s5 (offset 616562688000) |
+| Shared SIP state | `boot.txt` (`csrutil status`) | as the daily (`csr-active-config` 0x0A03) |
+| Effective boot-args | `boot.txt` (`kern.bootargs`) | the T-EFI's (no `-rgpuidentify` in B/C) |
+| No Vermilion | `vermilion-traces.txt`, `kmutil-loaded.txt`, `collections.txt` | none; no `local.phxboot` |
+| The daily volumes stay unmounted | `mounts.txt` | from the first boot after O7 (fstab `noauto`) no disk1 volume; in B and C they are mounted (not covered, RB-TEST-INSTALL §4) |
+| Shared NVRAM untouched | `nvram-squat.txt` | still set |
+| Evidence reaches the daily | the read-back of §2 | the script's directory and the boot reporter's report are readable |
+
+### Q7: does an aux-KC personality with a higher score beat IONDRV in the first pass, and is the EFI gate property there when matching runs?
+
+**Not observed by the first boots:** a fresh installation has no auxiliary KC and the T-EFI has no `DeviceProperties`.
+They record the baseline: 0b.3 (IONDRV's score, so ours has to beat 20000 if the name personality won) and the boot timing
+of Q3. The answer needs the **Q7 probe** (§6, item 7).
+
+## 6. Rung 2: what must be in place before code starts
+
+Rung 2 (ADR-0001 Decision 9): publish one `IOFramebuffer` over the existing GOP scanout, one mode, software compositor
+(T-0002), no mode set, IONDRV kept off as in Decision 1, only on the test installation.
+
+| # | Needed | From | State |
+|---|---|---|---|
+| 1 | **Decision 1 decided by the owner**, (b) or (c), with the ADR text updated and reviewed | items 7 and 8 below, Q6 | waits |
+| 2 | **Rung 0b passed** (§4): IONDRV gives a desktop. Without it, rung 2 has no picture to fall back to, and the test installation can only be driven blind | boot C | waits for the installation |
+| 3 | **Rung 1A passed** (RUNG1-CANDIDATE): the GOP console's base, size, row bytes and depth, and its place in BAR0. Rung 2 publishes exactly that scanout. 0b.4 must agree | rung-1 boot | staged when the USB stick is attached |
+| 4 | **The boot route for test boots** chosen: (i) candidate windows or (ii) Kernel Flags | Orchestrator; the Lead's view in §7 | open |
+| 5 | **How kexts reach the test installation's aux KC**, and the approval with `0x200` checked once | RB-TEST-INSTALL §10; the Lead's view in §7 | open |
+| 6 | **Q4 tried once:** install a harmless kext into the test installation's aux KC, boot, then put the saved state back and boot again; compare `kmutil-aux.txt` and `collections.txt` with the baseline. The rung-1 kext fits: it is reviewed, has its own category and needs a boot-arg | a route-(i) window | after 5 |
+| 7 | **Q7 answered**, for option (b). Proposal, the **Q7 probe**: one small aux-KC kext with two personalities on the GPU, both in the `IOFramebuffer` category with score 30000. One carries the gate as an `IOPropertyMatch`, the other doesn't. Both `probe` methods log the time since boot, whether the gate property is on the nub, and which children the nub already has, and then return NULL. IONDRV is the next candidate and attaches as in 0b, so the picture stays. The ungated personality logs → aux personalities are probed in the first pass before IONDRV. The gated one logs too → the EFI property is there at matching. The gated one is silent while the ungated one sees no property → the property arrives late. The candidate EFI for it adds the gate under `DeviceProperties/Add` for the GPU's device path, derived from `acpi-path` `_SB/PCI0@0/GPP0@10001/SWUS@0/SWDS@0/VGA@0` as `PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x0,0x0)/Pci(0x0,0x0)` [I, to be checked against OpenCore's log or gfxutil]. Needs its own short review; it touches no hardware | a route-(i) window, after 6 | proposal |
+| 8 | **Q5** (only if item 7 rules out (b)): the IOPCIFamily read of §5 Q5 first | KDK | open |
+| 9 | **Decision 5 timing:** the Q3 control (§5) and the aux KC load time from the Q7 probe boot, so rung 2 knows how early its framebuffer must exist | boots C and item 7 | waits |
+| 10 | **T-0002 and T-0003 baselines** from 0b: the compositor line, the number of WindowServer instances, the apps that work on IONDRV | boot C | waits |
+| 11 | **Display identity:** IONDRV has no EDID (expected [I], 0b.7 and `ioreg-display.txt` show it). Rung 2 has no AUX/DDC either (that is rung 4). Decide that rung 2 publishes no EDID, like IONDRV, and compare the WindowServer preferences of 0b with those after rung 2 | boot C, the copied `com.apple.windowserver*` files | waits |
+| 12 | **Gate and flags:** the test-only gate for rung 2 is the EFI property (Decision 1); a feature flag and a removal issue under rule 2, as #35 does for rung 1 | Lead | when writing the code |
+| 13 | **The way back for a rung-2 boot:** power-cycle (full power-off after a failed GPU test, RB-TEST-INSTALL §4), F8 → USB; settings stay on disk6 | runbook | in place |
+
+## 7. The Lead's view on the open items of RB-TEST-INSTALL (proposal; the Orchestrator decides)
+
+- **Boot route: (i) candidate windows.** Route (ii) loads all three Vermilion kexts into the test installation with
+  VermilionBoot disabled by a flag. Decision 6 says never two drivers on one device, and nobody has checked what
+  VermilionBoot still publishes with that flag; with `phxfb-squat` set, its squatter might still take the
+  `IOFramebuffer` category and leave the screen dark. (ii) could only be considered after one check boot shows no `Phx*`
+  object on the GPU nub, and that needs an ADR-0001 change to Decision 6. (i) needs neither and uses the known
+  mechanism. Its cost is that internal holds the candidate for the window, and the daily installation boots F8 → USB
+  meanwhile.
+- **Kexts into the test installation's aux KC: from inside the test installation only** (its own `kmutil`, its own
+  volume root). From the daily installation, a `kmutil` with `--volume-root` pointing at disk6 is one wrong argument
+  away from the daily's aux KC, which holds the known-good's framebuffer ("the open hole"). With a picture, the owner
+  types one command. Without one, a reviewed one-shot LaunchDaemon on disk6, placed offline, would do it. It writes
+  only to disk6, but it is the same pattern as Vermilion's run-once hook, so it gets its own review. The commands are
+  written and reviewed with item 6 of §6, not here.
+- **The boot reporter in the test installation:** its OpenCore-log step mounts the EFI partitions with `diskutil mount`,
+  i.e. read-write, as root (`tools/boot-report`, `oc_logs`). In the test installation that conflicts with "test
+  scripts never mount other volumes" (RB-TEST-INSTALL §4). Proposal: there, mount read-only (`diskutil mount readOnly`)
+  or skip that step.
