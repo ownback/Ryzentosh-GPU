@@ -56,7 +56,7 @@ PR #34 (draft, `fix/32-vbios-checks`): the tests, the differences decided from A
 - (b) Record the answers in ADR-0001 on `research/m1-display-adr` (#19, now this Lead's branch, stays draft): VRR floor 48 Hz as reported; HDMI HDR@240 off until a capture shows a picture; test installation: plan only, by the EFI Lead; firmware source still open.
 
 ### #30 mode IDs in user space
-Read-only RE done 2026-12-04 (CoreDisplay 24682CF5…, SkyLight 038F2E24…, shared cache 25G241); write-up in INTERFACES "Mode IDs in user space". **Decision: IDs stay hashed and stable.** CoreDisplay restores a saved display mode by matching the saved `IODisplayModeID` first, then ignoring it; no mask, shift or index on a driver's ID was found. PR on `fix/30-mode-ids` (docs and a header comment). The issue's last item (first test boot) stays open.
+Read-only RE done 2026-12-04 (CoreDisplay 24682CF5…, SkyLight 038F2E24…, shared cache 25G241); write-up in INTERFACES "Mode IDs in user space". **Decision: IDs stay hashed and stable.** CoreDisplay restores a saved display mode by matching the saved `IODisplayModeID` first, then ignoring it, then retries an 8-bit result as 10-bit with the ID kept. It keeps all 32 bits; bit 31 is sign-tested and bit 30 is ORed in for the boot-mode alias, so both must stay clear (they do). PR #37 (`fix/30-mode-ids`): docs, a header comment, test `published_ids_are_the_modes_own`. Fable on 98c494c: not ready (six doc lines misdescribed the code); fixed, delta pass next. Open: the first test boot (T-0007); whether twins' dictionaries differ beyond ID and IOFlags; the kernel side (public source only).
 
 ### #31 HDR metadata contract
 After #30 (read-only RE).

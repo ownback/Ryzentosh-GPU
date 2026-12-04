@@ -734,6 +734,27 @@ TEST(published_ids_are_stable_and_distinct)
     CHECK(id != publishedModeId(t, ModeVariant::Fixed));
 }
 
+// Each published ID is its timing's and variant's own (no probing in the reference lists), so a mode has the same ID on
+// DisplayPort and HDMI. CoreDisplay restores a saved mode by its ID first (INTERFACES.md, "Mode IDs in user space").
+TEST(published_ids_are_the_modes_own)
+{
+    const auto dpInfo = parse(synthetic::referenceDisplayPort());
+    const auto hdmiInfo = parse(synthetic::referenceHdmi());
+    const auto dp = publish(*dpInfo, displayPort());
+    const auto hd = publish(*hdmiInfo, hdmi(*hdmiInfo));
+    for (const PublishedModes *list : {dp.get(), hd.get()})
+        for (uint16_t i = 0; i < list->count; i++)
+            CHECK_EQ(list->modes[i].id, publishedModeId(list->modes[i].timing, list->modes[i].variant));
+    int shared = 0;
+    for (uint16_t i = 0; i < dp->count; i++)
+        for (uint16_t j = 0; j < hd->count; j++)
+            if (dp->modes[i].variant == hd->modes[j].variant && sameTiming(dp->modes[i].timing, hd->modes[j].timing)) {
+                CHECK_EQ(dp->modes[i].id, hd->modes[j].id);
+                shared++;
+            }
+    CHECK(shared > 0);
+}
+
 // The offsets are the ones CoreDisplay reads on 25G241 (RB-0007 section 3).
 TEST(apple_structures)
 {
