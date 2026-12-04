@@ -53,19 +53,24 @@ KEXT      := $(BUILD)/RyzentoshGPU.kext
 KEXT_SRCS := src/framebuffer/vbios/AtomBios.cpp src/controller/Identify.cpp src/controller/RyzentoshGPUIdentify.cpp
 KEXT_BIN_OBJS := $(patsubst src/%.cpp,$(BUILD)/kextbin/%.o,$(KEXT_SRCS)) $(BUILD)/kextbin/kext/kmod_info.o
 KFLAGS    := -arch x86_64 -mkernel -fno-builtin -nostdinc -DKERNEL -isysroot $(SDK) -isystem $(KERNEL_H) \
-             -isystem $(shell $(CXX) -print-resource-dir)/include -O2 -g
-$(BUILD)/kextbin/%.o: src/%.cpp $(HDRS)
+             -isystem $(shell $(CXX) -print-resource-dir)/include -O2 -g -fdebug-prefix-map=$(CURDIR)=.
+$(BUILD)/kextbin/%.o: src/%.cpp $(HDRS) Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(STD) -fapple-kext $(STRICT) $(KFLAGS) -c $< -o $@
-$(BUILD)/kextbin/kext/kmod_info.o: src/kext/kmod_info.c
+$(BUILD)/kextbin/kext/kmod_info.o: src/kext/kmod_info.c Makefile
 	@mkdir -p $(dir $@)
 	clang $(WARN) $(KFLAGS) -c $< -o $@
 
 kext: $(KEXT)
 $(KEXT): $(KEXT_BIN_OBJS) src/kext/Info.plist
 	@rm -rf $@ && mkdir -p $@/Contents/MacOS
-	$(CXX) -arch x86_64 -Xlinker -kext -nostdlib -lkmodc++ -lkmod -lcc_kext -isysroot $(SDK) $(KEXT_BIN_OBJS) \
+	ZERO_AR_DATE=1 $(CXX) -arch x86_64 -Xlinker -kext -nostdlib -lkmodc++ -lkmod -lcc_kext -isysroot $(SDK) $(KEXT_BIN_OBJS) \
 	  -o $@/Contents/MacOS/RyzentoshGPU
+	@# The debug map stays in a local dSYM; the shipped binary keeps its symbol table (keepsyms) but no paths.
+	dsymutil $@/Contents/MacOS/RyzentoshGPU -o $(BUILD)/RyzentoshGPU.kext.dSYM
+	strip -S $@/Contents/MacOS/RyzentoshGPU
+	@! nm -ap $@/Contents/MacOS/RyzentoshGPU | grep -E ' (SO|OSO) ' || { echo "kext: debug map left in the binary"; exit 1; }
+	@! strings -a $@/Contents/MacOS/RyzentoshGPU | grep -q '/Users/' || { echo "kext: a home path in the binary"; exit 1; }
 	cp src/kext/Info.plist $@/Contents/Info.plist
 	plutil -lint -s $@/Contents/Info.plist
 	@echo "kext: $@ (not signed; OpenCore injection does not need a signature)"
