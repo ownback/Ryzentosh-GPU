@@ -30,6 +30,17 @@ struct PublishPolicy {
     HdmiSink hdmi;             // HDMI
 };
 
+// The owner's choices of 2026-12-04 (ADR-0001 Decision 3): the VRR floor is the display's own minimum, as a Mac uses it.
+// HDMI HDR10 twins go up to 120 Hz and FRL 6G x3, the fastest rate that has shown an HDR picture (RB-0006 section 5), so
+// 1440p@240 HDR over HDMI stays off until a capture shows a picture.
+constexpr uint16_t kDefaultVrrFloorHz = 0;
+constexpr uint16_t kDefaultHdmiHdrMaxHz = 120;
+constexpr FrlRate kDefaultHdmiHdrMaxFrl = FrlRate::R6x3;
+
+// A policy for this transport with the defaults above. The caller adds what it reads from the sink: dp or hdmi, and
+// msaTimingParIgnored.
+PublishPolicy defaultPublishPolicy(Transport transport);
+
 struct PublishedMode {
     uint32_t id;               // stable across boots: derived from the timing and the variant
     Timing timing;
