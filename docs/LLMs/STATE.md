@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-02 by the Project Lead (claude-opus-5-5 / xhigh). RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-04 ~16:00 by the Project Lead (claude-opus-5-5 / xhigh), saved before a reboot into Linux. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research + first host code (M1.0/M1.2/M1.3a). Nothing is built or loaded as a kext yet; ADR-0001 Decision 1 waits for the owner.
@@ -40,10 +40,21 @@ first (the USB stick must be attached); the daemon's pre-start hook runs staged 
 Merged: PR #33, squash fca43ef. Every rule named in the issue and the ones its Fable check found next to them have a test; TMDS character rates are rounded up.
 
 ### #32 VBIOS assumptions and tests
-PR on `fix/32-vbios-checks`: the tests, the differences decided from Apple's driver and Linux, PROVENANCE. INTERFACES "Firmware tables" has what was settled from the KDK and live. Left open in the issue: the fallback for a GPU without a VFCT entry, the iGPU's address, byte sum and mapping, the hardware side of lines and pins.
+PR #34 (draft, `fix/32-vbios-checks`): the tests, the differences decided from Apple's driver and Linux, PROVENANCE. INTERFACES "Firmware tables" has what was settled from the KDK and live. Left open in the issue: the fallback for a GPU without a VFCT entry, the iGPU's address, byte sum and mapping, the hardware side of lines and pins.
+- **Code head 42d79b7** (CI green, run 46771203545). The Fable review of 42d79b7 (claude-fable-5-2/high) was started 2026-12-04 ~15:40 and **cut off by the reboot before it reported**: start it again on 42d79b7 plus this STATE-only commit. The first attempt on 2026-12-01 hit the weekly limit.
+- After a "ready": run `ground_truth_vbios` **once** on the final head with the same private VFCT dump as for #27 (Orchestrator OK; pass/fail and counts only). The dump's path isn't recorded here: ask the Orchestrator.
+- Keep #34's interfaces stable once reviewed: a second GPU Lead (rung 1 identification kext) uses the parser.
+
+### After #34 is handed over, before #30 (owner, 2026-12-04, control-plane DECISIONS "GPU display choices")
+- (a) Check main follows: VRR floor = the EDID's 48 Hz (`PublishPolicy.vrrFloorHz` 0 means the display's own minimum), and HDMI 240 Hz offers no HDR twin by default (`hdmiHdrMaxHz`, `hdmiHdrMaxFrl`). Note: there is no default policy object yet; a test per rule if something is missing.
+- (b) Record the answers in ADR-0001 on `research/m1-display-adr` (#19, now this Lead's branch, stays draft): VRR floor 48 Hz as reported; HDMI HDR@240 off until a capture shows a picture; test installation: plan only, by the EFI Lead; firmware source still open.
 
 ### #30 mode IDs in user space
-After #32 (read-only RE).
+Read-only RE started 2026-12-04. Shared cache 25G241 extracted to a scratch directory (page 67726 again failed its hash; `dsc_fix_copy.py` on a copy, as in tools/re/README). CoreDisplay 24682CF5…, SkyLight 038F2E24…, IOKit 082C694E…. Found so far [V, not yet written up]:
+- The old IOGraphicsLib mode code (`IOFBBuildModeList` 0x7ff80535f9e2, `_IOFBInstallMode` 0x7ff805362713, `IOFBInstallScaledMode`) is in CoreDisplay now; IOKit.framework has none of it.
+- `IOFBBuildModeList` skips a driver mode ID of 0 (0x7ff805360386); no bit-31 test was seen in that loop yet.
+- `_IOFBInstallMode` gives CoreDisplay's own modes IDs `0x80000000 | seed(+0xa4) + count` (0x7ff805362780..0x7ff80536279d); the seed steps by 0x1000 within 0x7000 per rebuild (0x7ff80535fb5f). So its IDs stay in Apple's reserved range, apart from ours.
+- To do: the rest of the driver-mode loop (how the ID is keyed and stored), `build_mode_list_if_needed` (0x7ff8053e301f writes 0x40000000 at +0x2c), `SLDisplayModeGetIODisplayModeID`, whether WindowServer's display preferences store a mode ID; then hash vs small sequential IDs.
 
 ### #31 HDR metadata contract
 After #30 (read-only RE).
