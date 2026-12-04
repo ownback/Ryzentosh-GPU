@@ -28,14 +28,14 @@ no load, no ESP, no reboot. **Merged as #36 (squash 91cb670, 2026-12-04)**, afte
 | Review | claude-fable-5-2 / high | At b87205b "ready after small fixes": 1 blocking (the 120-byte `reg` was refused by a 64-byte copy buffer, so the location would be lost), 4 should-fix, 6 nits; all applied in 30af8d2. Delta pass: **"ready for 30af8d2"** (this wording fix after it). Evidence is the ioreg dictionary: no unified-log event of any OpenCore-injected kext was found on this machine |
 | EFI candidate | `docs/LLMs/RUNG1-CANDIDATE.md` | C′ tree (Ryzentosh-EFI d802e4f) + one `Kernel/Add` entry + ` -rgpuidentify`; `boot-args` is in `NVRAM/Delete` there. Expected log lines, pass P1-P6, fail paths |
 | Kernel facts | INTERFACES.md "Rung 1 identification" | `getACPITableData` is protected on the platform expert, public on `IOACPIPlatformDevice` and returns a borrowed OSData; PCI property cells are little-endian; both vtable slots used match the KDK |
-| Test-installation checklist | `docs/LLMs/TEST-INSTALL-CHECKLIST.md`, draft PR #38 | For the disk0s5 installation (Ryzentosh-EFI PR #22): what its first boots observe for rung 0b and Q1-Q7, a read-only observation script (a copy ran on the daily installation, 11 s, no errors), and the 13 items rung 2 needs before code starts. Q1/Q2 aren't answered there; Q4/Q5/Q7 get baselines; Q7 needs a proposed probe kext (two NULL-returning personalities, IONDRV still attaches). Lead's view: test boots by route (i) windows, kexts into the test aux KC only from inside that installation. No ADR text changed, so no Fable pass |
+| Test-installation checklist | `docs/LLMs/TEST-INSTALL-CHECKLIST.md`, PR #38 | For the disk0s5 installation (Ryzentosh-EFI PR #22): what its first boots observe for rung 0b and Q1-Q7, a read-only observation script (a copy ran on the daily installation, 11 s, no errors), and the 13 items rung 2 needs before code starts. Q1/Q2 aren't answered there; Q4/Q5/Q7 get baselines; Q7 needs a proposed probe kext (two NULL-returning personalities, IONDRV still attaches). Lead's view: test boots by route (i) windows, kexts into the test aux KC only from inside that installation. No ADR text changed, so no Fable pass. **Orchestrator (2026-12-04): agreed;** route (i), kexts from inside, the reporter's ESP step read-only or skipped go into RB-TEST-INSTALL with the EFI Lead before the window. The Q7 probe is a later, separately reviewed PR, after rung 0b |
 
-Next: the Orchestrator accepted variant A (2026-12-04) and stages the rung-1 boot once the USB stick is attached (the
-kext by the hashes in RUNG1-CANDIDATE). After the boot, record T-0010 here. Then the test-installation window (checklist
-above). The ESP-side preconditions are the Orchestrator's to check when it mounts the ESP. Risks for the known-good: a
-panic loop has no automatic fallback since the internal EFI boots first (the USB stick must be attached); the daemon's
-pre-start hook runs staged ESP files as root (check `vermilion/flags/` and `run-once.sh` absent). Nothing changes on the
-installation.
+Next: the Orchestrator accepted variant A (2026-12-04) and stages the rung-1 boot once the USB stick is attached (EFI PR
+#24 holds the reviewed binary 9a780c96…, rebuilt from 60595c0 byte-identical; main's build is not used for rung 1A).
+After the boot, record T-0010 here. Then the test-installation window (checklist above). The ESP-side preconditions are
+the Orchestrator's to check when it mounts the ESP. Risks for the known-good: a panic loop has no automatic fallback
+since the internal EFI boots first (the USB stick must be attached); the daemon's pre-start hook runs staged ESP files
+as root (check `vermilion/flags/` and `run-once.sh` absent). Nothing changes on the installation.
 
 ## Follow-up issues (this Lead, from 2026-12-01 late, in this order)
 ### #29 FRL tests and hardening
