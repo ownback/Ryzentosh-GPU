@@ -24,9 +24,9 @@ OSDefineMetaClassAndStructors(RyzentoshGPUIdentify, IOService);
 
 namespace {
 
-// Test-only switches (ADR-0001 Decision 9, "Boot-arg gate"). The kill switch is checked first and wins; it is the one
-// every later RyzentoshGPU component checks too. Neither name may contain "-phx": the phxboot daemon matches
-// " -phxhotplugoff " and " -phxdpwatchoff " in kern.bootargs (RB-0009).
+// Test-only switches (ADR-0001 Decision 9, "Boot-arg gate"; removal: issue #35). The kill switch is checked first and
+// wins; it is the one every later RyzentoshGPU component checks too. Neither name may contain "-phx": the phxboot
+// daemon matches " -phxhotplugoff " and " -phxdpwatchoff " in kern.bootargs (RB-0009).
 constexpr const char *kKillSwitch = "-rgpuoff";
 constexpr const char *kGate = "-rgpuidentify";
 constexpr const char *kReportKey = "RyzentoshGPU Identify";
@@ -254,11 +254,16 @@ void RyzentoshGPUIdentify::identifyConsole(OSDictionary *report)
             putNumber(dict, "BAR", place.configRegister, 8);
             putNumber(dict, "Offset", place.offset, 64);
         }
-        os_log(logger(), "RyzentoshGPU: identify: console: base 0x%llx %lux%lu depth %lu rowBytes %lu display %lu; "
-                         "%{public}s bar 0x%02x offset 0x%llx",
+        os_log(logger(), "RyzentoshGPU: identify: console: base 0x%llx %lux%lu depth %lu rowBytes %lu display %lu",
                static_cast<unsigned long long>(video.v_baseAddr), video.v_width, video.v_height, video.v_depth,
-               video.v_rowBytes, video.v_display, place.inside ? "inside" : "not inside any memory", place.configRegister,
-               static_cast<unsigned long long>(place.offset));
+               video.v_rowBytes, video.v_display);
+        if (place.inside)
+            os_log(logger(), "RyzentoshGPU: identify: console: in bar reg 0x%02x at offset 0x%llx, %llu bytes",
+                   place.configRegister, static_cast<unsigned long long>(place.offset),
+                   static_cast<unsigned long long>(place.bytes));
+        else
+            os_log(logger(), "RyzentoshGPU: identify: console: not inside one memory bar (%llu bytes)",
+                   static_cast<unsigned long long>(place.bytes));
     }
     if (dict) {
         report->setObject("Console", dict);
@@ -353,10 +358,11 @@ void RyzentoshGPUIdentify::identifyVbios(IOPCIDevice *pci, OSDictionary *report,
             paths->setObject(entry);
         if (entry)
             entry->release();
-        os_log(logger(), "RyzentoshGPU: identify: path %u: %{public}s %u, UNIPHY %{public}s, ddc %d, hpd %d (level %u), "
-                         "tag 0x%04x, caps 0x%x, max speed %u, encoder caps 0x%x",
-               static_cast<unsigned>(i), connectorName(p.connector), p.connectorInstance, transmitterName(p.transmitter),
-               p.hasDdc ? p.ddcLine : -1, p.hasHpd ? p.hpdPinId : -1, p.hpdPinState, p.deviceTag,
+        os_log(logger(), "RyzentoshGPU: identify: path %u: %{public}s %u, UNIPHY %{public}s, ddc %d, hpd %d "
+                         "(level %u), tag 0x%04x, caps 0x%x, max speed %u, encoder caps 0x%x",
+               static_cast<unsigned>(i), connectorName(p.connector), p.connectorInstance,
+               transmitterName(p.transmitter), p.hasDdc ? p.ddcLine : -1, p.hasHpd ? p.hpdPinId : -1, p.hpdPinState,
+               p.deviceTag,
                static_cast<unsigned>(p.connectorCaps), p.maxSpeedMHz, p.encoderCaps);
     }
     if (vbios && paths)

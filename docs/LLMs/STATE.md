@@ -16,6 +16,23 @@ Research + first host code (M1.0/M1.2/M1.3a). Nothing is built or loaded as a ke
 | PR #27 (part of #23) VBIOS path parser, tests | squash 1bea4e7 on main | **merged 2026-12-01**; #23 stays open. Follow-ups: #32 |
 | Bridge task 0006 (HDMI HDR@240 4:2:2, measured bpc, GravityMark repeats) | control plane `tools/bridge/inbox/0006` | drafted by this Lead; the owner decides when |
 
+## ADR-0001 rung 1 (second GPU Lead, 2026-12-04, claude-opus-5-5)
+Brief from the Root Orchestrator (thread a7693a13…): get rung 1 ready for a candidate boot; build and host checks only,
+no load, no ESP, no reboot. Branch `ownback/adr-0001-rung1-readonly-probe`, draft PR (see the PR list).
+
+| Item | Where | State |
+|---|---|---|
+| phxboot read-through (Decision 6) | `docs/LLMs/re/RB-0009-phxboot-readthrough.md` | **Rung 1 runs next to VermilionBoot** (variant A): the daemon's inputs (two boot-arg patterns, five ioreg checks, the PhxBringup user client) aren't touched, so the boot is a known-good boot plus our kext. Variant B (without VermilionBoot) is written down; it is where the Decision-6 exposure sits. Rung 1 A belongs on the known-good's installation, not the test installation (disk0s5) |
+| Kext | `src/controller/`, `src/kext/`, `make kext` | `RyzentoshGPUIdentify`: own category, `-rgpuidentify` gate, `-rgpuoff` kill switch; IORegistry + VFCT (via the GPU's `IOACPIPlatformDevice`) + boot console; no hardware access. No BAR5 reads: register offsets need IP discovery or hard-coded bases, and the daemon gates blocks at run time. Removal issue #35 |
+| Checks | `make test kextcheck analyze kext symbols kclink` | all pass; kclink: OpenCorePkg ebea824 TestKextInject on a copy of the 25G241 boot KC, 305/305 imports resolved, none to 0 (negative control: a missing data import still says "injected - Success", so the 0-check matters). Binary reproducible, no paths |
+| EFI candidate | `docs/LLMs/RUNG1-CANDIDATE.md` | C′ tree (Ryzentosh-EFI d802e4f) + one `Kernel/Add` entry + ` -rgpuidentify`; `boot-args` is in `NVRAM/Delete` there. Expected log lines, pass P1-P6, fail paths |
+| Kernel facts | INTERFACES.md "Rung 1 identification" | `getACPITableData` is protected on the platform expert, public on `IOACPIPlatformDevice` and returns a borrowed OSData; PCI property cells are little-endian; both vtable slots used match the KDK |
+
+Next: Fable review of the final head, then the report to the Orchestrator (PR, head, verdict, CI, VermilionBoot answer,
+risks, owner agreement). Risks for the known-good: a panic loop has no automatic fallback since the internal EFI boots
+first (the USB stick must be attached); the daemon's pre-start hook runs staged ESP files as root (check
+`vermilion/flags/` and `run-once.sh` absent). Nothing changes on the installation.
+
 ## Follow-up issues (this Lead, from 2026-12-01 late, in this order)
 ### #29 FRL tests and hardening
 PR on `fix/29-frl-tests`: every rule named in the issue and the ones its Fable check found next to them have a test that fails on its mutation; the blanking-time rule decides for narrow lines, so it stays; both roundings of the blanking are intended (conservative, as in Linux).

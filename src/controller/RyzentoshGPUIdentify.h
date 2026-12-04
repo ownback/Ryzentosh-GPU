@@ -4,8 +4,8 @@
 // Rung 1 of ADR-0001's test ladder (test-only, behind the boot-arg gate): matches the RX 7900 XTX in its own match
 // category, identifies it from data the firmware and IOKit already have, logs the result and publishes it as properties
 // of this object. It never touches the GPU: no register, configuration-space or VRAM access, no provider open(), no
-// registerService(), no IOFramebuffer. Removal: tracked by the rung-1 issue; the gate and this class go when the
-// wrangler of ADR-0001 Decision 2 exists.
+// registerService(), no IOFramebuffer. Removal: issue #35; the gate and this class go when the wrangler of ADR-0001
+// Decision 2 exists.
 
 #ifndef RYZENTOSH_GPU_IDENTIFY_SERVICE_H
 #define RYZENTOSH_GPU_IDENTIFY_SERVICE_H

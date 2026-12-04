@@ -3,6 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: research → alpha → beta → stable.
 
 ## [Unreleased]
+- ADR-0001 rung 1: RyzentoshGPU.kext with the test-only `RyzentoshGPUIdentify` (own match category, `-rgpuidentify` gate, `-rgpuoff` kill switch) that identifies the RX 7900 XTX from IORegistry, ACPI VFCT and boot-console data without touching the GPU; host tests; `make kext`, `make symbols`, `make kclink` (OpenCore's injector on a copy of the boot KC). RB-0009 reads the phxboot daemon through for a rung-1 boot; `docs/LLMs/RUNG1-CANDIDATE.md` describes the EFI candidate (2026-12-04).
 - FRL planner: tests for the rules the check of #26 could break unnoticed (3G x3, depths, tri-byte rounding, compression savings, the blanking's own time) and for the TMDS limits; `freePublishedModeId` accepts any number (#29, 2026-12-02).
 - Published mode IDs stay below 0x40000000: IOGraphics treats a higher ID as an alias and never calls the driver (#28, found by the check of #24). The planners refuse a depth of 0 bits, and the HDMI VRR minimum is read from 9 payload bytes on (both in #24) (2026-12-01).
 - HDMI FRL rate selection in the link planner, in integer arithmetic: it picks the FRL rate Linux used in all 60 captured HDMI rows (#21, 2026-12-01).

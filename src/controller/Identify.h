@@ -43,8 +43,8 @@ struct PciBar {
 
 constexpr size_t kMaxPciBars = 7;
 
-// Returns how many entries were decoded into out[0..max). Entries of a zero length are skipped. A trailing partial entry
-// is ignored. Never reads past length.
+// Returns how many entries were decoded into out[0..max). Entries of a zero length are skipped. A trailing partial
+// entry is ignored. Never reads past length.
 size_t parseAssignedAddresses(const uint8_t *bytes, size_t length, PciBar *out, size_t max);
 
 // Where the boot console (the GOP framebuffer the firmware left) lies within the BARs.
