@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>RyzentoshGPU</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.ryzentosh.gpu</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>RyzentoshGPU</string>
+	<key>CFBundlePackageType</key>
+	<string>KEXT</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>0.1.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright (c) 2026 ownback and the Ryzentosh contributors. BSD-3-Clause.</string>
+	<key>IOKitPersonalities</key>
+	<dict>
+		<key>RyzentoshGPUIdentify (RX 7900 XTX)</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>com.ryzentosh.gpu</string>
+			<key>IOClass</key>
+			<string>RyzentoshGPUIdentify</string>
+			<key>IOMatchCategory</key>
+			<string>RyzentoshGPUIdentify</string>
+			<key>IOPCIPrimaryMatch</key>
+			<string>0x744c1002</string>
+			<key>IOProbeScore</key>
+			<integer>0</integer>
+			<key>IOProviderClass</key>
+			<string>IOPCIDevice</string>
+		</dict>
+	</dict>
+	<key>OSBundleLibraries</key>
+	<dict>
+		<key>com.apple.iokit.IOACPIFamily</key>
+		<string>1.0.0d1</string>
+		<key>com.apple.iokit.IOPCIFamily</key>
+		<string>1.0.0b1</string>
+		<key>com.apple.kpi.iokit</key>
+		<string>25.0</string>
+		<key>com.apple.kpi.libkern</key>
+		<string>25.0</string>
+	</dict>
+</dict>
+</plist>
