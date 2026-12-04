@@ -46,7 +46,8 @@ PR #34 (draft, `fix/32-vbios-checks`): the tests, the differences decided from A
   - B2 fixed: `ground_truth_vbios` checks `hasDdc`, `hasHpd` and both GPIO entries on the iGPU's paths too.
   - D1–D6 (INTERFACES "Firmware tables", this file) and the four surviving mutants (GPIO bits, format mask, 16-bit encoder/tag, line above 7) have fixes and tests.
   - Fable delta pass on 76794ae: **"ready"**, with non-blocking notes. Fixed after it: the GPIO table's content byte is compared whole, as in Linux and Apple's DC (it was masked to six bits); tests for a 300-entry table and encoder 0x0020; the ground truth prints counts.
-  - Next: a tiny delta pass on that head; after "ready", run `ground_truth_vbios` **once** with the private VFCT dump from #27 (Orchestrator OK; pass/fail and counts only; the Orchestrator has the path).
+  - Fable on a81d183: **"ready"**. `ground_truth_vbios` run once on a81d183 with the private VFCT dump from #27: **pass** (dGPU 4 paths, 21 GPIO entries; iGPU 2 paths, 10 GPIO entries).
+  - After that (Orchestrator, from the rung-1 review): a table without an iGPU image (this boot: iGPU off in the BIOS) made the iGPU half fail as if the parser were wrong. It is now a skip with that reason. On this boot's live VFCT (read through a pipe, nothing stored): dGPU half passes, iGPU half skipped; the old form failed there. A pass on the dump and a skip on the live table are both expected.
 - Keep #34's interfaces stable once reviewed: a second GPU Lead (rung 1 identification kext) uses the parser.
 
 ### After #34 is handed over, before #30 (owner, 2026-12-04, control-plane DECISIONS "GPU display choices")

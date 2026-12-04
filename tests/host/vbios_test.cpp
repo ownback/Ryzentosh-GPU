@@ -964,7 +964,9 @@ TEST(vbios_mutation_fuzz)
 }
 
 // RYZENTOSH_VFCT: the machine's own VFCT ACPI table, outside the repository. Expected: RB-0006 (DP-1 to DP-3 and
-// HDMI-A-1 on the RX 7900 XTX, and one HDMI and one DisplayPort output on the Raphael iGPU).
+// HDMI-A-1 on the RX 7900 XTX, and one HDMI and one DisplayPort output on the Raphael iGPU). A table from a boot with the
+// iGPU off has no iGPU image: the firmware lists only the GPUs it started (INTERFACES.md). The iGPU half is then skipped
+// with that reason, not failed: a missing image says nothing about the parser.
 TEST(ground_truth_vbios)
 {
     const char *path = std::getenv("RYZENTOSH_VFCT");
@@ -1034,7 +1036,10 @@ TEST(ground_truth_vbios)
     // Counts only, so that a failure above can be read (an id beyond the copy is no defect).
     std::printf("     dGPU: %u paths, %u GPIO entries, %u copied\n", info.pathCount, info.gpioTableEntries, info.gpioCount);
 
-    CHECK(findVfctImage(table.data(), table.size(), 0x1002, 0x164e, &image, &length));
+    if (!findVfctImage(table.data(), table.size(), 0x1002, 0x164e, &image, &length)) {
+        recordSkip("dGPU half ran; iGPU half skipped: this table has no 1002:164e image (iGPU not started by the firmware)");
+        return;
+    }
     CHECK(parseVbios(image, length, &info) == VbiosError::None);
     std::printf("     iGPU: %u paths, %u GPIO entries, %u copied\n", info.pathCount, info.gpioTableEntries, info.gpioCount);
     CHECK_EQ(info.displayTableRevision, 4);
