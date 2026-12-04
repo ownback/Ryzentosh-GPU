@@ -92,12 +92,30 @@ enum class RecordList : uint8_t { Display, Encoder };
 
 // The first usable record of each type counts, as in Linux's DC. A record shorter than its structure in atomfirmware.h
 // isn't usable. Absent fields stay 0.
+// The GPIO pin table: the header, then 8-byte entries with the id at +6. Linux (bios_parser2.c, get_gpio_i2c_info) and
+// Apple's DC use it when its content revision is 1, whatever the format revision says, and search all of it.
+constexpr size_t kGpioEntry = 8;
+
+size_t gpioEntries(const Table &t)
+{
+    return t.present() && t.contentRevision == 1 ? (t.size - kTableHeader) / kGpioEntry : 0;
+}
+
+bool gpioTableHas(const View &v, const Table &gpio, uint8_t id)
+{
+    const size_t count = gpioEntries(gpio);
+    for (size_t i = 0; i < count; i++)
+        if (v.u8(gpio.offset + kTableHeader + i * kGpioEntry + 6) == id)
+            return true;
+    return false;
+}
+
 struct SeenRecords {
     bool ddc, hpd, connectorCaps, speed, encoderCaps;
 };
 
 // Object records: type and size, then the body. The list ends at a 0xff type, or at the end of the table.
-void readRecords(const View &v, const Table &t, size_t offset, RecordList list, const VbiosInfo &info, SeenRecords *seen,
+void readRecords(const View &v, const Table &t, size_t offset, RecordList list, const Table &gpio, SeenRecords *seen,
                  VbiosPath *path)
 {
     if (offset == 0 || offset >= t.size)
@@ -114,7 +132,7 @@ void readRecords(const View &v, const Table &t, size_t offset, RecordList list, 
                 seen->encoderCaps = true;
                 path->encoderCaps = v.u32(body);
             }
-        } else if (type == 1 && length >= 2 && !seen->ddc && findVbiosGpio(info, v.u8(body)) != nullptr) {
+        } else if (type == 1 && length >= 2 && !seen->ddc && gpioTableHas(v, gpio, v.u8(body))) {
             seen->ddc = true; // an id without a GPIO entry names no line
             path->ddcRawId = v.u8(body);
             path->hasDdc = (path->ddcRawId & 0x80) != 0; // only then the id names an I2C pin pair (I2C_HW_CAP)
@@ -138,7 +156,7 @@ void readRecords(const View &v, const Table &t, size_t offset, RecordList list, 
     }
 }
 
-VbiosError readPaths(const View &v, const Table &t, VbiosInfo *out)
+VbiosError readPaths(const View &v, const Table &t, const Table &gpio, VbiosInfo *out)
 {
     constexpr size_t kPathsAt = 8, kPathSize = 16;
     if (t.formatRevision != 1 || (t.contentRevision != 4 && t.contentRevision != 5))
@@ -163,9 +181,9 @@ VbiosError readPaths(const View &v, const Table &t, VbiosInfo *out)
         path.transmitter = transmitterFor(encoder);
         path.deviceTag = tag;
         SeenRecords seen{};
-        readRecords(v, t, v.u16(p + 2), RecordList::Display, *out, &seen, &path);
+        readRecords(v, t, v.u16(p + 2), RecordList::Display, gpio, &seen, &path);
         if (t.contentRevision == 4) // the encoder's own records; revision 5 has none
-            readRecords(v, t, v.u16(p + 8), RecordList::Encoder, *out, &seen, &path);
+            readRecords(v, t, v.u16(p + 8), RecordList::Encoder, gpio, &seen, &path);
         out->pathCount++;
     }
     return VbiosError::None;
@@ -173,10 +191,10 @@ VbiosError readPaths(const View &v, const Table &t, VbiosInfo *out)
 
 void readGpios(const View &v, const Table &t, VbiosInfo *out)
 {
-    constexpr size_t kEntry = 8;
-    const size_t count = (t.size - kTableHeader) / kEntry;
+    const size_t count = gpioEntries(t);
+    out->gpioTableEntries = static_cast<uint16_t>(count); // at most 8191: the size field has 16 bits
     for (size_t i = 0; i < count && out->gpioCount < kMaxVbiosGpios; i++) {
-        const size_t e = t.offset + kTableHeader + i * kEntry;
+        const size_t e = t.offset + kTableHeader + i * kGpioEntry;
         VbiosGpio &g = out->gpios[out->gpioCount++];
         g.registerIndex = v.u32(e);
         g.shift = v.u8(e + 4);
@@ -259,12 +277,11 @@ VbiosError parseInto(const uint8_t *image, size_t length, VbiosInfo *out)
         out->i2cRefclkKHz = static_cast<uint32_t>(v.u16(dce.offset + 14)) * 10;
     }
     const Table gpio = table(kGpioPinLut);
-    if (gpio.present() && gpio.formatRevision == 2 && gpio.contentRevision == 1)
-        readGpios(v, gpio, out);
+    readGpios(v, gpio, out);
     const Table objects = table(kDisplayObjectInfo);
     if (!objects.present())
         return VbiosError::BadTable;
-    return readPaths(v, objects, out);
+    return readPaths(v, objects, gpio, out);
 }
 
 } // namespace

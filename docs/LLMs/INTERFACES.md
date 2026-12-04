@@ -68,6 +68,8 @@ Consumed by the boot reporter and the Lead, nothing in macOS reads it.
 
 Consumed by `src/framebuffer/vbios/`. Apple's code: KDK 25G241, x86_64. The installed kexts have the same LC_UUIDs (AppleACPIPlatform 3426DAF3…, IOACPIFamily 84EBB8FA…, AMDRadeonX6000Framebuffer C3FA8B38…, read from the running kernel and the kernel collections). "Live" is this machine on 25G241, 2026-12-02, read-only.
 
+AMDRadeonX6000Framebuffer has no symbols between 0x5473e and 0x1eceba. The names given below for addresses in that range (`AmdAtomFwHelper`, `AmdAtomObjectInfo_V1_4`, `populateConnectorEntry`, and every "DC" address) come from assert strings and neighbouring code: the behaviour at the address is [V], the name [I].
+
 ### Getting the table
 - [V] `IOACPIPlatformDevice::getACPITableData(const char *, UInt32)` (IOACPIFamily 0x100e) forwards to the platform expert; `AppleACPIPlatformExpert::getACPITableData` (AppleACPIPlatform 0x5cda) returns null unless the name has four characters, then looks up `name` for instance 0 and `name-N` for instance N (formats `%4.4s`, `%4.4s-%d`) in the dictionary at this+0x150 and casts to OSData.
 - [V] **Ownership: the result isn't retained for the caller** (`OSDictionary::getObject`, `safeMetaCast`, no retain). The caller retains it while it uses pointers into it.
@@ -81,20 +83,22 @@ Consumed by `src/framebuffer/vbios/`. Apple's code: KDK 25G241, x86_64. The inst
 - **A device without an entry is a normal result.** `findVfctImage` returns false; the caller must not attach display paths from another source by guessing. What a fallback should be is open (#32). Apple's driver has one: `AMDRadeonX6000_AmdBiosParserHelper` takes the image handed to it, then the provider's `ATY,bin_image` property (`readEfiAtomBiosImage`, 0x17476), then the PCI expansion ROM (`readPciAtomBiosImage`, 0x17582, config offset 0x30), and copies it into its own 64 KiB buffer [V]. It doesn't use VFCT [V: the signature doesn't occur in the binary]. On this machine `ioreg -l` prints no `ATY,bin_image` [V live].
 
 ### Which images and paths count
+Apple's display object parsers know table 1.4 only: the one class is `AmdAtomObjectInfo_V1_4`, `createObjectInfo` refuses a major revision other than 1 (0x57a38), and DC 0x1757bb has no revision switch. **So Apple's column is [V] for a 1.4 table (the iGPU's) and [I] for the dGPU's 1.5 table.** The "Here" column names every difference.
+
 | Rule | Apple's driver [V] | Linux 9437ee8 [V] | Here |
 |---|---|---|---|
-| Image bound | the image's size byte times 512 (`validateAtomBiosImage` 0x17350; `AmdAtomFwHelper`, 0x54890). It also refuses a size byte of 0 or above 0x80 | `ImageLength` | the size byte, and refused when it exceeds `ImageLength` |
-| Byte sum | must be 0 (0x17385 to 0x17399) | not looked at | reported (`checksumOk`), not enforced: the iGPU's image isn't known to sum to 0 (#32) |
-| A path counts | display object and encoder object non-zero (DC, 0x175788 and 0x1757bb; `AmdAtomObjectInfo_V1_4`, 0x57ef0). `populateConnectorEntry` (0x57cc0) then fails on device tag 0, and without an I2C record, an HPD record, a known encoder or a known connector | display and encoder object non-zero; the device tag isn't required | connector object, encoder object and device tag; missing records are reported |
-| I2C record | 4 bytes or more (DC 0x1759b8, `AmdAtomObjectInfo_V1_4` 0x57e33); DC also needs a GPIO entry whose id byte is equal (call at 0x1759c5, compare at 0x1769ef) | the same two | the same two |
+| Image bound | the byte sum runs over the size byte times 512 (`validateAtomBiosImage` 0x17350; `AmdAtomFwHelper`, 0x54890). The length check compares the unscaled size byte (0x17370 to 0x17377, before the shift at 0x17385), so only the summed range is bounded. A size byte of 0 or above 0x80 is refused (0x1737c to 0x17383): the copy's buffer has 64 KiB | `ImageLength` | the size byte times 512, refused when it exceeds `ImageLength` (stricter than Apple's length check). **A size byte above 0x80 is accepted**: this parser reads the image in place, and Linux has no such limit |
+| Byte sum | must be 0 (0x17385 to 0x17399) | not looked at | **reported (`checksumOk`), not enforced**: the iGPU's image isn't known to sum to 0 (#32). The caller decides |
+| A path counts | DC counts paths by a non-zero encoder object alone (0x175788) and takes one only when display and encoder object are both non-zero (0x1757bb; `AmdAtomObjectInfo_V1_4`, 0x57ef0). `populateConnectorEntry` (0x57cc0) then fails on device tag 0, and without an I2C record, an HPD record, a known encoder or a known connector | the same pair: counted by encoder (`bios_parser2.c:148`), taken with both (`:182`); the device tag isn't required | **a connector-type display object**, a non-zero encoder object and device tag; missing records are reported, not refused |
+| I2C record | 4 bytes or more (DC 0x1759b8, `AmdAtomObjectInfo_V1_4` 0x57e33); DC also needs a GPIO entry whose id byte is equal (call at 0x1759c5, compare at 0x1769ef), searching the whole table when its content revision is 1 (0x1769c5 to 0x1769fb) | the same two, the same search (`bios_parser2.c:489-511`) | the same two, the same search |
 | HPD record | 4 bytes or more (0x57e1c) | the same | the same |
 | Encoder caps record (type 20) | 6 bytes or more (0x57e7e) | the same | the same |
 | Connector caps, table 1.4 | record type 23, 6 bytes or more (DC 0x1767d6, 0x1767db) | type 23, 32 bits; type 3, 16 bits, for 1.5 | as Linux |
-| Speed record | not in this driver | 8 bytes or more | 8 bytes or more |
+| Speed record | not found in this driver [I: an absence] | 8 bytes or more | 8 bytes or more |
 | Repeated records | DC takes the first usable one, `AmdAtomObjectInfo_V1_4` the last | the first usable one | the first usable one |
 | Revisions | six bits (0x54a34, 0x54a3d) | six bits | six bits |
 
 ### Lines, pins and transmitters
-- [V live, dGPU image] The GPIO entries of DDC lines 0, 2, 3 and 4 name register indexes 0x5d91, 0x5d99, 0x5d9d and 0x5da1. Less the segment base 0x34c0 that is 0x28d1, 0x28d9, 0x28dd and 0x28e1 = `DC_GPIO_DDC1_A`, `DDC3_A`, `DDC4_A`, `DDC5_A` of DCN 3.2 (`dcn_3_2_0_offset.h`). **So line N is DDC N+1.** The base is from other chips' headers, where it is the same [I]; the four differences alone already give the order.
-- [V Linux] The AUX engine is the DDC line's index (`link_ddc.c`, `engines[ddc_pin->pin_data->en]`), and `DC_GPIO_HPD_A`'s bits name the HPD unit (`hw_translate_dcn32.c`), which agrees with RB-0008's bits for pins 1, 3, 4 and 5.
+- [V live, dGPU image] The GPIO entries of DDC lines 0, 2, 3 and 4 name register indexes 0x5d91, 0x5d99, 0x5d9d and 0x5da1. Less DCN 3.2's segment base 0x34c0 (`DCN_BASE__INST0_SEG2`, `hw_translate_dcn32.c:38`) that is 0x28d1, 0x28d9, 0x28dd and 0x28e1 = `DC_GPIO_DDC1_A`, `DDC3_A`, `DDC4_A`, `DDC5_A` (`dcn_3_2_0_offset.h`). **So line N is DDC N+1.**
+- [V Linux] The AUX engine is `engines[ddc_pin->pin_data->en]` (`link_ddc.c`). `en` comes from the GPIO entry's register through `offset_to_id` and `ddc_offset_map` (`hw_translate_dcn32.c:182`, `:116-123`), not from the record's line nibble; the two agree through "line N is DDC N+1". `DC_GPIO_HPD_A`'s bits name the HPD unit (`hw_translate_dcn32.c`), which agrees with RB-0008's bits for pins 1, 3, 4 and 5.
 - Open until hardware: that these units answer (rung 1: read the HPD status with and without a cable; one AUX read of DPCD 0 on the connected line). The iGPU's mapping (its image isn't in this boot's table).

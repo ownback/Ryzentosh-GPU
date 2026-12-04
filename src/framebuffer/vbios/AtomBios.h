@@ -63,7 +63,7 @@ enum VbiosEncoderCaps : uint32_t {
 };
 
 constexpr size_t kMaxVbiosPaths = 8;
-constexpr size_t kMaxVbiosGpios = 32;
+constexpr size_t kMaxVbiosGpios = 64;
 
 struct VbiosInfo {
     bool checksumOk;     // the image's byte sum is 0. Apple's driver refuses any other image (validateAtomBiosImage),
@@ -78,7 +78,8 @@ struct VbiosInfo {
     uint32_t dceRefclkKHz;
     uint32_t i2cRefclkKHz;
     uint8_t displayTableRevision;
-    uint8_t gpioCount;
+    uint16_t gpioTableEntries; // all entries of the GPIO table; 0 unless its content revision is 1
+    uint8_t gpioCount;         // the first kMaxVbiosGpios of them are copied. DDC records are checked against all of them
     VbiosGpio gpios[kMaxVbiosGpios];
     uint8_t pathCount;
     VbiosPath paths[kMaxVbiosPaths]; // connectors with an encoder and a device tag; other entries are skipped
@@ -97,7 +98,7 @@ struct VfctAddress {
 bool findVfctImage(const uint8_t *table, size_t length, uint16_t vendor, uint16_t device, const uint8_t **image,
                    size_t *imageLength, const VfctAddress *address = nullptr);
 
-// The GPIO table entry with this id, or nullptr.
+// The copied GPIO entry with this id, or nullptr. When gpioTableEntries > gpioCount, an id can lie beyond the copy.
 const VbiosGpio *findVbiosGpio(const VbiosInfo &info, uint8_t id);
 
 } // namespace rgpu

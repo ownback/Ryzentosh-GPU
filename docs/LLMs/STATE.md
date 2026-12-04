@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-04 ~16:00 by the Project Lead (claude-opus-5-5 / xhigh), saved before a reboot into Linux. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-04 evening by the Project Lead (claude-opus-5-5 / xhigh). RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research + first host code (M1.0/M1.2/M1.3a). Nothing is built or loaded as a kext yet; ADR-0001 Decision 1 waits for the owner.
@@ -41,8 +41,11 @@ Merged: PR #33, squash fca43ef. Every rule named in the issue and the ones its F
 
 ### #32 VBIOS assumptions and tests
 PR #34 (draft, `fix/32-vbios-checks`): the tests, the differences decided from Apple's driver and Linux, PROVENANCE. INTERFACES "Firmware tables" has what was settled from the KDK and live. Left open in the issue: the fallback for a GPU without a VFCT entry, the iGPU's address, byte sum and mapping, the hardware side of lines and pins.
-- **Code head 42d79b7** (CI green, run 46771203545). The Fable review of 42d79b7 (claude-fable-5-2/high) was started 2026-12-04 ~15:40 and **cut off by the reboot before it reported**: start it again on 42d79b7 plus this STATE-only commit. The first attempt on 2026-12-01 hit the weekly limit.
-- After a "ready": run `ground_truth_vbios` **once** on the final head with the same private VFCT dump as for #27 (Orchestrator OK; pass/fail and counts only). The dump's path isn't recorded here: ask the Orchestrator.
+- Fable (claude-fable-5-2/high) on b652057 (code = 42d79b7, CI run 46771203545 green; on b652057 CI 47357126540 green, "PR labels" 47357123077 `startup_failure`): **"ready after B1 and B2"**. The first attempt (2026-12-02 local) hit the weekly limit, the second (2026-12-04 ~15:40) was cut off by the reboot.
+  - B1 fixed: a DDC id is looked up in the whole GPIO table (content revision 1, any format revision, no cap), as Linux and Apple's DC do; the copy holds 64 entries and `gpioTableEntries` says how many the table has.
+  - B2 fixed: `ground_truth_vbios` checks `hasDdc`, `hasHpd` and both GPIO entries on the iGPU's paths too.
+  - D1–D6 (INTERFACES "Firmware tables", this file) and the four surviving mutants (GPIO bits, format mask, 16-bit encoder/tag, line above 7) have fixes and tests.
+  - Next: a small Fable delta pass on the new head; after "ready", run `ground_truth_vbios` **once** with the private VFCT dump from #27 (Orchestrator OK; pass/fail and counts only; the Orchestrator has the path).
 - Keep #34's interfaces stable once reviewed: a second GPU Lead (rung 1 identification kext) uses the parser.
 
 ### After #34 is handed over, before #30 (owner, 2026-12-04, control-plane DECISIONS "GPU display choices")
