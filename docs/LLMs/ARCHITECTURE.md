@@ -37,10 +37,10 @@ User space ships as separate bundles: Metal, OpenGL, OpenCL, the Vulkan (RADV) I
 |---|---|
 | `make test` | Host tests under ASan and UBSan. Ground-truth tests skip without `RYZENTOSH_BRIDGE_DIR`. |
 | `make kextcheck` | Compiles the kext-safe sources with the kernel's flags and headers (objects only) and checks for unexpected dependencies and static initializers |
-| `make analyze` | Clang static analyzer |
-| `make kext` | `build/RyzentoshGPU.kext` (byte-reproducible, no paths in the binary; the debug map is in `build/RyzentoshGPU.kext.dSYM`) |
+| `make analyze` | Clang static analyzer (also the IOKit class, with kernel flags) |
+| `make kext` | `build/RyzentoshGPU.kext` (byte-identical from any checkout path, no paths in the binary; the debug map is in `build/RyzentoshGPU.kext.dSYM`) |
 | `make symbols` | Every import of the kext is exported by a library its `Info.plist` declares (KDK 25G241; `KDK=` to override) |
-| `make kclink` | Links the kext into a copy of this Mac's boot KC with OpenCorePkg ebea824's TestKextInject; fails on an import resolved to 0 |
+| `make kclink` | Links the kext into a copy of this Mac's boot KC with TestKextInject from OpenCore 1.0.8 (the deployed release; audk pinned); fails on an import resolved to 0 |
 | `make show` | `edid-modes` on the three bridge 0005 outputs |
 | `make live` | `edid-modes` on the EDID macOS has now |
 | `tools/ci.sh` | What CI runs |

@@ -64,7 +64,8 @@ $(BUILD)/kextbin/kext/kmod_info.o: src/kext/kmod_info.c Makefile
 kext: $(KEXT)
 $(KEXT): $(KEXT_BIN_OBJS) src/kext/Info.plist
 	@rm -rf $@ && mkdir -p $@/Contents/MacOS
-	ZERO_AR_DATE=1 $(CXX) -arch x86_64 -Xlinker -kext -nostdlib -lkmodc++ -lkmod -lcc_kext -isysroot $(SDK) $(KEXT_BIN_OBJS) \
+	ZERO_AR_DATE=1 $(CXX) -arch x86_64 -Xlinker -kext -Xlinker -oso_prefix -Xlinker $(CURDIR)/ -nostdlib -lkmodc++ -lkmod \
+	  -lcc_kext -isysroot $(SDK) $(KEXT_BIN_OBJS) \
 	  -o $@/Contents/MacOS/RyzentoshGPU
 	@# The debug map stays in a local dSYM; the shipped binary keeps its symbol table (keepsyms) but no paths.
 	dsymutil $@/Contents/MacOS/RyzentoshGPU -o $(BUILD)/RyzentoshGPU.kext.dSYM
@@ -86,6 +87,8 @@ kclink: $(KEXT)
 
 analyze: $(SRCS) $(HDRS)
 	$(CXX) $(STD) --analyze -Xclang -analyzer-werror -Xclang -analyzer-output=text $(SRCS)
+	$(CXX) $(STD) -fapple-kext $(KFLAGS) --analyze -Xclang -analyzer-werror -Xclang -analyzer-output=text \
+	  src/controller/RyzentoshGPUIdentify.cpp -o /dev/null
 
 $(BUILD)/edid-modes: $(SRCS) tools/edidtool/edid_modes.cpp tools/edidtool/linux_capture.cpp $(HDRS) | $(BUILD)
 	$(CXX) $(STD) $(WARN) -O2 -g $(SRCS) tools/edidtool/edid_modes.cpp tools/edidtool/linux_capture.cpp -framework IOKit -framework CoreFoundation \

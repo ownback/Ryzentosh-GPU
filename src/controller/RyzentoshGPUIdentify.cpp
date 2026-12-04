@@ -74,7 +74,9 @@ void putBool(OSDictionary *dict, const char *key, bool value)
         dict->setObject(key, value ? kOSBooleanTrue : kOSBooleanFalse);
 }
 
-// The bytes of an OSData property, copied out under a retain so a concurrent replacement can't free them under us.
+// The first bytes of an OSData property (at most capacity), copied out under a retain so a concurrent replacement can't
+// free them under us. A longer property is not an error: "reg" is 20 bytes per entry and only its first cell is needed
+// (120 bytes on this card, 25G241), and a longer "assigned-addresses" is cut to whole entries by its parser.
 bool copyDataProperty(IORegistryEntry *entry, const char *key, uint8_t *buffer, size_t capacity, size_t *length)
 {
     *length = 0;
@@ -83,10 +85,11 @@ bool copyDataProperty(IORegistryEntry *entry, const char *key, uint8_t *buffer, 
         return false;
     bool ok = false;
     if (OSData *data = OSDynamicCast(OSData, object)) {
+        const void *bytes = data->getBytesNoCopy();
         const size_t n = data->getLength();
-        if (n <= capacity && data->getBytesNoCopy()) {
-            memcpy(buffer, data->getBytesNoCopy(), n);
-            *length = n;
+        if (bytes) {
+            *length = n < capacity ? n : capacity;
+            memcpy(buffer, bytes, *length);
             ok = true;
         }
     }
@@ -123,18 +126,22 @@ IOService *RyzentoshGPUIdentify::probe(IOService *provider, SInt32 *score)
 bool RyzentoshGPUIdentify::start(IOService *provider)
 {
     IOPCIDevice *pci = OSDynamicCast(IOPCIDevice, provider);
-    if (!pci || !IOService::start(provider))
+    if (!pci)
         return false;
+    // Allocated before IOService::start, so no failure path runs after it.
+    OSDictionary *report = OSDictionary::withCapacity(8);
+    if (!report) {
+        os_log_error(logger(), "RyzentoshGPU: identify: no memory for the report: not started");
+        return false;
+    }
+    if (!IOService::start(provider)) {
+        report->release();
+        return false;
+    }
     os_log(logger(), "RyzentoshGPU: identify: start (rung 1, boot-arg %{public}s): read-only, no register, "
                      "configuration-space or VRAM access",
            kGate);
 
-    OSDictionary *report = OSDictionary::withCapacity(8);
-    if (!report) {
-        os_log_error(logger(), "RyzentoshGPU: identify: no memory for the report: nothing published");
-        IOService::stop(provider);
-        return false;
-    }
     PciLocation location = {};
     uint16_t vendor = 0, device = 0;
     const bool haveLocation = identifyPci(pci, report, &location, &vendor, &device);
@@ -162,7 +169,7 @@ bool RyzentoshGPUIdentify::identifyPci(IOPCIDevice *pci, OSDictionary *report, P
                                        uint16_t *vendor, uint16_t *device)
 {
     OSDictionary *dict = OSDictionary::withCapacity(8);
-    uint8_t reg[64];
+    uint8_t reg[20]; // the first entry: phys.hi holds the location
     size_t length = 0;
     const bool haveLocation = copyDataProperty(pci, "reg", reg, sizeof(reg), &length) &&
                               parsePciLocation(reg, length, location);

@@ -23,9 +23,13 @@ for id in $libs; do
     *) echo "symbols: no KDK mapping for $id"; exit 1;;
   esac
   [ -f "$f" ] || { echo "symbols: $f missing"; exit 1; }
-  # Symbol sets list their exports as indirect symbols, families as defined ones: take every external name.
-  nm -arch x86_64 -g "$f" | awk '{ n = $NF; sub(/\)$/, "", n); print n }' >> "$TMP/exports"
-  nm -arch x86_64 -m "$f" 2>/dev/null | awk '/\(indirect for/ { print $(NF-2) }' >> "$TMP/exports"
+  case "$id" in
+    com.apple.kpi.*)  # symbol sets: every export is listed as an undefined (re-exported) or indirect external name
+      nm -arch x86_64 -m "$f" | awk '{ for (i = 1; i < NF; i++) if ($i == "external") { print $(i + 1); break } }' \
+        >> "$TMP/exports";;
+    *)                # families: only what they define (their own imports don't count)
+      nm -arch x86_64 -gU "$f" | awk '{ print $NF }' >> "$TMP/exports";;
+  esac
 done
 sort -u "$TMP/exports" -o "$TMP/exports"
 nm -arch x86_64 -u "$BIN" | sort -u > "$TMP/imports"

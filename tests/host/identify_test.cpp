@@ -78,6 +78,35 @@ TEST(identify_pci_location)
     CHECK(!parsePciLocation(reg, sizeof(reg), nullptr));
 }
 
+// The GPU nub's whole "reg" as ioreg prints it on 25G241: the configuration entry and five BAR entries, 120 bytes.
+// The kext copies only the first entry (a property longer than the buffer once made it drop the location);
+// parsePciLocation needs only the first cell.
+TEST(identify_pci_location_live_reg)
+{
+    Bytes reg;
+    le32(&reg, 0x00030000); // configuration space of 3:0.0
+    for (int i = 0; i < 4; i++)
+        le32(&reg, 0);
+    const uint32_t bars[5][2] = {{0x42030010, 0x40000000}, {0x42030018, 0x10000000}, {0x01030020, 0x100},
+                                 {0x02030024, 0x100000}, {0x02030030, 0x20000}};
+    for (const auto &bar : bars) {
+        le32(&reg, bar[0]);
+        le32(&reg, 0);
+        le32(&reg, 0);
+        le32(&reg, 0);
+        le32(&reg, bar[1]);
+    }
+    CHECK_EQ(reg.size(), size_t(120));
+    PciLocation at = {};
+    for (const size_t prefix : {size_t(4), size_t(20), reg.size()}) {
+        at = PciLocation{};
+        CHECK(parsePciLocation(reg.data(), prefix, &at));
+        CHECK_EQ(at.bus, 3);
+        CHECK_EQ(at.device, 0);
+        CHECK_EQ(at.function, 0);
+    }
+}
+
 TEST(identify_pci_cells)
 {
     uint32_t v = 0;

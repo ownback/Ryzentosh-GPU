@@ -1,12 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-3-Clause
 # kclink.sh <kext>: links the kext into a COPY of the boot kernel collection with OpenCore's own injector
-# (OpenCorePkg Utilities/TestKextInject, pinned commit), as OpenCore does at boot. Local only; nothing is booted.
+# (OpenCorePkg Utilities/TestKextInject at the release this machine boots, 1.0.8), as OpenCore does at boot. Local
+# only; nothing is booted.
 # Writes only under $RYZENTOSH_TEMP/gpu-kclink (default: the control plane's temp/); /System is only read (cp).
 # The copies and OpenCore's output image are deleted at the end. The same method as Ryzentosh-WIRELESS W2.
 set -eu
 KEXT=${1:?usage: kclink.sh <kext>}
-OCPIN=ebea824
+OCTAG=1.0.8                                           # the deployed OpenCore (efi-state.yaml: REL-108)
+AUDK=dfd5516702b4911f1fc1919a429d637b456df913          # acidanthera/audk, 2026-10-13
 ROOT=${RYZENTOSH_ROOT:-$HOME/Projects/Ryzentosh}
 WORK=${RYZENTOSH_TEMP:-$ROOT/temp}/gpu-kclink
 SRC=${OPENCOREPKG:-$ROOT/repositories/OpenCorePkg}
@@ -18,11 +20,19 @@ mkdir -p "$WORK"
 if [ ! -d "$WORK/OpenCorePkg/.git" ]; then
   git clone -q --shared --no-checkout "$SRC" "$WORK/OpenCorePkg"
 fi
-git -C "$WORK/OpenCorePkg" -c advice.detachedHead=false checkout -q "$OCPIN"
-# The user-mode build needs Acidanthera's UDK beside it (OpenCorePkg User/Makefile, UDK_PATH ../../UDK).
-if [ ! -d "$WORK/OpenCorePkg/UDK/MdePkg" ]; then
-  git clone -q --depth 1 https://github.com/acidanthera/audk "$WORK/OpenCorePkg/UDK"
+if ! git -C "$WORK/OpenCorePkg" rev-parse -q --verify "refs/tags/$OCTAG" >/dev/null; then
+  git -C "$WORK/OpenCorePkg" fetch -q https://github.com/acidanthera/OpenCorePkg "refs/tags/$OCTAG:refs/tags/$OCTAG"
 fi
+git -C "$WORK/OpenCorePkg" -c advice.detachedHead=false checkout -q "refs/tags/$OCTAG"
+# The user-mode build needs Acidanthera's UDK beside it (OpenCorePkg User/Makefile, UDK_PATH ../../UDK).
+if [ ! -d "$WORK/OpenCorePkg/UDK/.git" ]; then
+  git init -q "$WORK/OpenCorePkg/UDK"
+fi
+if [ "$(git -C "$WORK/OpenCorePkg/UDK" rev-parse -q HEAD 2>/dev/null)" != "$AUDK" ]; then
+  git -C "$WORK/OpenCorePkg/UDK" fetch -q --depth 1 https://github.com/acidanthera/audk "$AUDK"
+  git -C "$WORK/OpenCorePkg/UDK" -c advice.detachedHead=false checkout -q FETCH_HEAD
+fi
+make -s -C "$WORK/OpenCorePkg/Utilities/TestKextInject" clean >/dev/null 2>&1 || true
 echo "kclink: OpenCorePkg $(git -C "$WORK/OpenCorePkg" log -1 --format=%h), audk $(git -C "$WORK/OpenCorePkg/UDK" log -1 --format=%h)"
 make -s -C "$WORK/OpenCorePkg/Utilities/TestKextInject" >/dev/null 2>&1 || make -C "$WORK/OpenCorePkg/Utilities/TestKextInject"
 TOOL="$WORK/OpenCorePkg/Utilities/TestKextInject/KextInject"

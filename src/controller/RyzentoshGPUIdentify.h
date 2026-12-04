@@ -34,7 +34,7 @@ private:
 
     rgpu::PciBar fBars[rgpu::kMaxPciBars];
     size_t fBarCount;
-    rgpu::IdentifyResult fResult; // about 700 bytes: kept here, not on the kernel stack
+    rgpu::IdentifyResult fResult; // about 550 bytes: kept here, not on the kernel stack
 };
 
 #endif

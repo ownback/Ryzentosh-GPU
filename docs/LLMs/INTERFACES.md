@@ -43,8 +43,10 @@ Consumed by the boot reporter and the Lead, nothing in macOS reads it.
   `IOMatchCategory` RyzentoshGPUIdentify, `IOProbeScore` 0, no `OSBundleRequired`. Libraries: kpi.iokit, kpi.libkern
   25.0, IOPCIFamily, IOACPIFamily (all boot KC).
 - **Boot-args:** `-rgpuoff` (kill switch, checked first) and `-rgpuidentify` (gate). Without the gate `probe` logs one
-  line and returns NULL. Names never contain `-phx` (the phxboot daemon matches two such patterns, RB-0009).
+  line per probe and returns NULL. Names never contain `-phx` (the phxboot daemon matches two such patterns, RB-0009).
 - **Log:** subsystem `com.ryzentosh.gpu`, category `identify`, default level, every line prefixed `RyzentoshGPU: identify:`.
+  Secondary evidence only: no unified-log event of any OpenCore-injected kext was found on this machine (review of
+  PR #36); the property below is the record.
 - **Property** `RyzentoshGPU Identify` on the (unregistered) object, a dictionary: `Gate`, `Status`
   (`identifyStatusName`), `PCI` {`Bus`, `Device`, `Function`, `VendorID`, `DeviceID`, `RevisionID`,
   `SubsystemVendorID`, `SubsystemID`, `ClassCode`, `BARs` [{`Register`, `Space`, `Prefetchable`, `Base`, `Length`}]},
@@ -56,4 +58,8 @@ Consumed by the boot reporter and the Lead, nothing in macOS reads it.
 - **Kernel contracts it relies on** (25G241, checked in the KDK): `IOACPIPlatformDevice::getACPITableData` is public
   (the platform expert's is protected) and returns a borrowed OSData (`OSDictionary::getObject` underneath; retained
   only while read); `IOPlatformExpert::getConsoleInfo` is not overridden by AppleACPIPlatformExpert; IOPCIFamily's
-  `reg`/`assigned-addresses` cells are native little-endian words; both vtable slots used (0x8e8) match the SDK.
+  `reg`/`assigned-addresses` cells are native little-endian words (`reg` is 120 bytes on this card: only its first
+  entry is copied); both vtable slots used (0x8e8) match the SDK.
+- **Lifecycle rule for every later rung:** IOPCIFamily marks the nub for a hardware reset when a *terminated* client
+  detaches, and resets it at the next matching pass if the nub has no client then (KDK `IOPCIDevice::detachFromChild`,
+  `getResources`). A failed probe is harmless; terminating or unloading a class of ours on the GPU nub is not.

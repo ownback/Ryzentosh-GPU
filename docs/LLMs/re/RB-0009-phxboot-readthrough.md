@@ -1,6 +1,7 @@
 # RB-0009: what the phxboot daemon does in a rung-1 boot (ADR-0001 Decision 6)
 
-Status: 2026-12-04, claude-opus-5-5. Read-only: nothing was run, no flag file was created or removed, no ESP was
+Status: 2026-12-04, claude-opus-5-5; reviewed by claude-fable-5-2 / high (line numbers, variants and inputs confirmed;
+the `vcn_up.sh` row added after that review). Read-only: nothing was run, no flag file was created or removed, no ESP was
 mounted. Vermilion's files are study-only (read to understand coexistence, as in RB-0007; nothing copied).
 
 **Sources read in full:** the LaunchDaemon `/Library/LaunchDaemons/local.phxboot.plist`; the script it runs,
@@ -26,6 +27,7 @@ known-good boot ("variant A" below). Its inputs that our kext could change, and 
 | `ioreg -l` for a `"phx-build"` property | 447, 451 | no such property |
 | `ioreg -rc NMXAccel`, `ioreg -rc PhxAMDFB` | 796, 815 | other classes |
 | `kmutil showloaded \| grep org.vermilion.accel` | 457 | other bundle id |
+| `vcnup/vcn_up.sh` (flag `phxboot-vcn`, every boot): `"phx-build"` ≥ 59 from `ioreg -l`, and `nvram boot-args` must contain `phxdebug=1` | `vcn_up.sh` 141-143 | the candidate keeps `phxdebug=1` (only appends ` -rgpuidentify`); **rule: a rung-1 candidate must keep `phxdebug=1`**, or VCN stays off that boot |
 | `phxctl` / `mesboot`: `IOServiceOpen` on `PhxBringup` | binaries' strings | we never open the provider; `PhxBringup` is its own client |
 | sysctls `debug.phx*`, `debug.nvaccel*` | throughout | we register none |
 
@@ -130,7 +132,8 @@ is selected are the test-install plan's business (EFI Lead), not rung 1's.
 
 ## Preconditions for a variant-A candidate boot
 
-1. The candidate is today's internal tree plus exactly one kext entry and one boot-arg (`docs/LLMs/RUNG1-CANDIDATE.md`).
+1. The candidate is today's internal tree plus exactly one kext entry and one boot-arg (`docs/LLMs/RUNG1-CANDIDATE.md`);
+   the existing boot-args, `phxdebug=1` among them, stay.
 2. `boot-args` stays in `NVRAM/Delete`, and `DisableVariableWrite` stays on (both true in Ryzentosh-EFI d802e4f).
 3. Before the boot, on every EFI partition that will be attached: no files in `vermilion/flags/`, no
    `vermilion/run-once.sh` (the hook would run them as root at that boot). The Orchestrator checks this when it mounts

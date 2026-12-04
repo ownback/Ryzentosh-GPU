@@ -15,8 +15,8 @@ the internal ESP (`367f1c0e…`) differs by what `tools/efi-stage` inserts (priv
 
 1. `EFI/OC/Kexts/RyzentoshGPU.kext`, built from this PR's head with `make kext` (byte-reproducible; the hashes are in
    "Artifact" below).
-2. A new last entry in `Kernel/Add` (after `RyzentoshSSE.kext`, index 16). It depends only on Apple families in the
-   boot KC, so its position doesn't matter:
+2. A new last entry in `Kernel/Add` (index 16; `RyzentoshSSE.kext` stays at 15). It depends only on Apple families in
+   the boot KC, so its position doesn't matter:
 
    ```xml
    <dict>
@@ -31,7 +31,8 @@ the internal ESP (`367f1c0e…`) differs by what `tools/efi-stage` inserts (priv
    </dict>
    ```
 3. `NVRAM/Add/7C436110-AB2A-4BBB-A880-FE41995C9F82/boot-args`: append ` -rgpuidentify`. Result:
-   `-v keepsyms=1 debug=0x100 pci=0x8000000 ipc_control_port_options=0 phxdebug=1 -rgpuidentify`.
+   `-v keepsyms=1 debug=0x100 pci=0x8000000 ipc_control_port_options=0 phxdebug=1 -rgpuidentify`. Keep `phxdebug=1`:
+   the daemon's VCN step checks for it (RB-0009).
 
 **Stays as it is (checked in d802e4f):** `NVRAM/Delete/7C436110-…` lists `boot-args` (and `csr-active-config`), so the
 new boot-args replace the stored ones at every boot; `Booter/Quirks/DisableVariableWrite` true; `WriteFlash` true;
@@ -39,22 +40,26 @@ VermilionBoot, VermilionTrust and VermilionAudio enabled (indices 12-14); no `Ke
 `SecureBootModel` Disabled. Nothing changes on the macOS installation: no `/Library/Extensions`, no auxiliary KC, no
 NVRAM write from macOS, no daemon flag.
 
-**Off switches.** Removing the boot-arg makes `probe` return NULL (one log line, nothing else). `-rgpuoff` in boot-args
+**Off switches.** Removing the boot-arg makes `probe` return NULL (one log line per probe, nothing else; no ioreg
+object). `-rgpuoff` in boot-args
 wins over the gate. Both are config edits; the real way back is `EFI/OC.prev`.
 
 ## Artifact
 
 | File | sha256 |
 |---|---|
-| `RyzentoshGPU.kext/Contents/MacOS/RyzentoshGPU` | filled in at the final head (see the PR) |
+| `RyzentoshGPU.kext/Contents/MacOS/RyzentoshGPU` | `9a780c961afb9b84f7a2d4f155d54e49e6012135d71ab84ce8d09e87d150b9dc` |
 | `RyzentoshGPU.kext/Contents/Info.plist` | `0e80282c7c5ad9441597166d5a067db8105bb0fbc00ebcc8576caad9c940eb26` |
 
-Checks done on the Lead's machine (none boots anything): `make test` (host tests), `make kextcheck`, `make analyze`,
-`make symbols` (every one of the 305 imports is exported by a declared library in KDK 25G241), `make kclink`
-(OpenCorePkg ebea824 TestKextInject on a copy of this machine's 25G241 boot KC: "injected - Success", 305 of 305
-imports resolved, none to address 0; the copy and the output image are deleted), and the two non-core vtable calls
-checked against the KDK (`IOACPIPlatformDevice::getACPITableData` and `IOPlatformExpert::getConsoleInfo`, both at
-offset 0x8e8 in their classes).
+`make kext` gives these bytes from any checkout path (the debug map's paths are relative, `ZERO_AR_DATE` is set). The
+Orchestrator can rebuild at the PR head and compare, or take the Lead's `build/RyzentoshGPU.kext`.
+
+Checks done on the Lead's machine (none boots anything): `make test` (host tests), `make kextcheck`, `make analyze`
+(also the IOKit class with kernel flags), `make symbols` (every one of the 305 imports is exported by a declared
+library in KDK 25G241), `make kclink` (TestKextInject from **OpenCore 1.0.8**, the release this machine boots, on a copy
+of this machine's 25G241 boot KC: "injected - Success", 305 of 305 imports resolved, none to address 0; the copy and the
+output image are deleted), and the vtable slots checked against the KDK (the review checked the core ones;
+`IOACPIPlatformDevice::getACPITableData` and `IOPlatformExpert::getConsoleInfo` are both at offset 0x8e8).
 
 ## What the kext does at that boot
 
@@ -67,7 +72,14 @@ configuration space or a register, register a service, or write anything to disk
 
 ## Expected evidence
 
-**Unified log** (`log show --last boot --style compact --predicate 'subsystem == "com.ryzentosh.gpu"'`; the boot
+**Primary: the IORegistry.** `ioreg -l -w0 -r -c RyzentoshGPUIdentify` shows the object under `VGA@0`, `!registered`,
+with the `RyzentoshGPU Identify` dictionary, which carries every value below (`PCI`, `Console`, `VFCT`, `VBIOS` with
+`Paths`, `Status` = `ok`). `ioreg -w0 -r -n VGA@0 -d2` lists the same children as today plus ours: PhxFBSquatter,
+PhxBringup, AMDSupport, NMXAccel, PhxDisplay, PhxDeviceControl. With the gate absent the evidence is "no such object".
+
+**Secondary: the unified log.** The review found no unified-log event from any OpenCore-injected kext in the last two
+days, VermilionBoot's `IOLog` lines included, while the auxiliary-KC kext logs normally; the cause isn't known. So the
+lines below may be missing; that alone is not a failure. If they are there: (`log show --last boot --style compact --predicate 'subsystem == "com.ryzentosh.gpu"'`; the boot
 reporter already collects `com.ryzentosh*`), one line each, in this order:
 
 1. `identify: start (rung 1, boot-arg -rgpuidentify): read-only, …`
@@ -75,8 +87,8 @@ reporter already collects `com.ryzentosh*`), one line each, in this order:
 3. Five `bar` lines, as ioreg shows `assigned-addresses` today: reg 0x10 base 0xc80000000 length 0x40000000
    (prefetchable); 0x18 0xcc0000000 / 0x10000000; 0x20 space 1 0x1000 / 0x100; 0x24 0xdfb00000 / 0x100000; 0x30
    0xdfc00000 / 0x20000.
-4. `console: base … WxH depth … rowBytes … display …` and `console: in bar reg 0x10 at offset …` [I: the GOP framebuffer
-   should lie in the VRAM aperture].
+4. `console: base … WxH depth … rowBytes … display …` and `console: in bar reg 0x10 at offset 0x…, N bytes` [I: the
+   GOP framebuffer should lie in the VRAM aperture].
 5. `vfct: ok (from the GPU's ACPI node; table N bytes, image M bytes, parser: none)`.
 6. `vbios: checksum ok, ids 1002:744c (match), part 113-…, …, dispclk 625000 kHz, dce ref 100000 kHz, i2c ref 50000
    kHz, display table rev …, … gpio, 4 paths` [checksum and PCIR ids: I].
@@ -84,28 +96,26 @@ reporter already collects `com.ryzentosh*`), one line each, in this order:
    13500; DP 3 UNIPHY B ddc 2 hpd 3, 13500; HDMI 4 UNIPHY D ddc 0 hpd 1, 12000.
 8. `identify: done: ok; properties under "RyzentoshGPU Identify" …`
 
-**IORegistry:** `ioreg -l -w0 -r -c RyzentoshGPUIdentify` shows the object under `VGA@0`, `!registered`, with the
-dictionary (`PCI`, `Console`, `VFCT`, `VBIOS` with `Paths`, `Status` = `ok`). `ioreg -w0 -r -n VGA@0 -d2` lists the
-same children as today plus ours: PhxFBSquatter, PhxBringup, AMDSupport, NMXAccel, PhxDisplay, PhxDeviceControl.
-
 **Everything else as in a known-good boot:** `/var/log/phxboot.log` for that boot shows `squat boot … 1`, the bring-up,
 `SUCCESS`, `phxfb-squat re-armed`; the desktop at 1440p@240 as usual; the boot report without flags.
 
 ## Pass and fail
 
-**Pass** (all of them; the owner confirms the desktop looks as usual):
+**Pass** (all of them; the owner confirms the desktop looks as usual). P2 to P5 are read from the ioreg dictionary;
+the log lines, when present, must agree with it:
 - P1 no panic, the usual accelerated desktop, phxboot `SUCCESS`, boot report without flags, `booted_from: internal`.
-- P2 log lines 1 and 8, status `ok`.
-- P3 lines 2 and 3 equal the expected values.
-- P4 line 4 present (any values; a console outside every BAR is a finding, not a failure).
-- P5 lines 5 to 7: four paths equal to RB-0008, the three clocks equal.
-- P6 the ioreg object and the unchanged sibling list.
+- P2 the object exists with `Status` = `ok` (log lines 1 and 8).
+- P3 `PCI`: bus 3, device 0, function 0, 1002:744c, revision 0xc8, subsystem 1eae:7901, class 0x030000, and the five
+  `BARs` above (log lines 2 and 3).
+- P4 `Console` present (any values; a console outside every BAR is a finding, not a failure) (line 4).
+- P5 `VFCT` status ok; `VBIOS` paths equal to RB-0008's four, the three clocks equal (lines 5 to 7).
+- P6 the unchanged sibling list.
 
 **Fail, hardware side:** a panic, a hang, a dark screen, or a desktop that differs from a known-good boot. Owner: F8 →
 USB known-good (**the stick must be attached**: the internal EFI boots first and keeps booting the candidate). Then the
 Orchestrator restores `EFI/OC.prev`, keeps the panic report, and the ladder stops until the evidence is in the PR.
 
-**Fail, software side** (P2 to P6 missing or wrong, boot otherwise normal): no rollback needed for the known-good;
+**Fail, software side** (P2 to P6 missing or wrong, boot otherwise normal; missing log lines alone don't count): no rollback needed for the known-good;
 evidence into the PR. A wrong path table is a parser finding (#23/#32), a missing VFCT a finding about the ACPI route.
 
 ## Risks for the known-good
@@ -119,8 +129,12 @@ evidence into the PR. A wrong path table is a parser finding (#23/#32), a missin
   squatter. Its own category means it can't take the squatter's place; it adds milliseconds.
 - **No change to the installation**, so a later known-good boot (USB or internal without the kext) is the same as
   before.
+- **Never terminate or unload our object in a running boot.** IOPCIFamily marks a nub for a hardware reset when a
+  terminated client detaches and resets it at the next matching pass if the nub then has no client (KDK
+  `IOPCIDevice::detachFromChild`, `getResources`; found by the review). Rung 1 never terminates; a failed `probe` or
+  `start` is harmless (`start` allocates before `IOService::start`, so it has no failure path after it).
 
 ## After the boot
 
-The Orchestrator sends the Lead the boot report path, the log lines above, the ioreg dump of the object, and the
-phxboot log section of that boot. The Lead records the result in TESTPLAN T-0010 and STATE.
+The Orchestrator sends the Lead the boot report path, the ioreg dump of the object (`ioreg -l -w0 -r -c
+RyzentoshGPUIdentify`), the log lines above if any, and the phxboot log section of that boot. The Lead records the result in TESTPLAN T-0010 and STATE.
