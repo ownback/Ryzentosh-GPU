@@ -33,9 +33,12 @@ namespace {
 constexpr const char *kKillSwitch = "-rgpuoff";
 constexpr const char *kGate = "-rgpuidentify";
 constexpr const char *kReportKey = "RyzentoshGPU Identify";
-// ADR-0001 Q7a: a property the candidate EFI may add to the GPU through DeviceProperties. Only reported (whether the
-// nub has it at probe and at start), never a gate: the gate is still the boot-arg.
+// ADR-0001 Q7a: a property the candidate EFI may add to the GPU through DeviceProperties. Reported (whether the nub has
+// it at probe and at start, its class and length), never a gate for the "plain" personality: the gate is the boot-arg.
+// The "gated" personality (Info.plist) additionally carries an IOPropertyMatch on it, so an object of that personality
+// exists only if passive matching on the property succeeded. Each personality names itself in kPersonalityKey.
 constexpr const char *kGateProperty = "rgpu-gate";
+constexpr const char *kPersonalityKey = "RyzentoshGPUPersonality";
 
 os_log_t gLog;
 
@@ -171,6 +174,8 @@ bool RyzentoshGPUIdentify::start(IOService *provider)
     identifyVbios(pci, report, location, haveLocation, vendor, device);
     identifyGateProperty(pci, report);
     putString(report, "Gate", kGate);
+    const OSString *personality = OSDynamicCast(OSString, getProperty(kPersonalityKey));
+    putString(report, "Personality", personality ? personality->getCStringNoCopy() : "unknown");
     putString(report, "Status", identifyStatusName(fResult.status));
     setProperty(kReportKey, report);
     report->release();
@@ -190,11 +195,14 @@ void RyzentoshGPUIdentify::identifyGateProperty(IOPCIDevice *pci, OSDictionary *
     putString(dict, "Name", kGateProperty);
     putBool(dict, "AtProbe", fGateAtProbe);
     putBool(dict, "AtStart", value != nullptr);
+    const char *className = value ? value->getMetaClass()->getClassName() : "none";
+    putString(dict, "Class", className);
     if (data)
         putNumber(dict, "Length", data->getLength(), 32);
-    logLine("RyzentoshGPU: identify: gate property %s: at probe %s, at start %s%s", kGateProperty,
-            fGateAtProbe ? "present" : "absent", value ? "present" : "absent",
-            value && !data ? " (not data)" : "");
+    const OSString *personality = OSDynamicCast(OSString, getProperty(kPersonalityKey));
+    logLine("RyzentoshGPU: identify: gate property %s: at probe %s, at start %s (%s, %u bytes); personality %s",
+            kGateProperty, fGateAtProbe ? "present" : "absent", value ? "present" : "absent", className,
+            data ? data->getLength() : 0u, personality ? personality->getCStringNoCopy() : "unknown");
     if (value)
         value->release();
     if (dict) {

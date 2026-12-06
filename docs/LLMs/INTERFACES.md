@@ -84,8 +84,11 @@ Metal finds the service through `IOServiceMatching("IOAccelerator")` plus `IOSer
 
 Consumed by the boot reporter and the Lead, nothing in macOS reads it.
 
-- **Personality:** `RyzentoshGPUIdentify (RX 7900 XTX)`: `IOProviderClass` IOPCIDevice, `IOPCIPrimaryMatch` 0x744c1002,
-  `IOMatchCategory` RyzentoshGPUIdentify, `IOProbeScore` 0, no `OSBundleRequired`. Libraries: kpi.iokit, kpi.libkern
+- **Personalities:** `RyzentoshGPUIdentify (RX 7900 XTX)`: `IOProviderClass` IOPCIDevice, `IOPCIPrimaryMatch` 0x744c1002,
+  `IOMatchCategory` RyzentoshGPUIdentify, `IOProbeScore` 0, no `OSBundleRequired`, `RyzentoshGPUPersonality` `plain`.
+  Since 0.1.1 a second one, `RyzentoshGPUIdentify (RX 7900 XTX, gated by rgpu-gate)`: the same plus `IOPropertyMatch`
+  {`rgpu-gate` = <01>}, `IOMatchCategory` RyzentoshGPUIdentifyGated, `RyzentoshGPUPersonality` `gated`. An object of it
+  exists only if passive matching on the EFI property succeeded (ADR-0001 Q7a, option (b)'s gate). Libraries: kpi.iokit, kpi.libkern
   25.0, IOPCIFamily, IOACPIFamily (all boot KC).
 - **Boot-args:** `-rgpuoff` (kill switch, checked first) and `-rgpuidentify` (gate). Without the gate `probe` logs one
   line per probe and returns NULL. Names never contain `-phx` (the phxboot daemon matches two such patterns, RB-0009).
@@ -97,9 +100,9 @@ Consumed by the boot reporter and the Lead, nothing in macOS reads it.
   (`identifyStatusName`), `PCI` {`Bus`, `Device`, `Function`, `VendorID`, `DeviceID`, `RevisionID`,
   `SubsystemVendorID`, `SubsystemID`, `ClassCode`, `BARs` [{`Register`, `Space`, `Prefetchable`, `Base`, `Length`}]},
   `Console` {`Base` (without the flag bits), `BaseFlags`, `RowBytes`, `Width`, `Height`, `Depth`, `Display`, `Bytes`,
-  `BAR`, `Offset`} or {`Error`}, `GateProperty` {`Name` (`rgpu-gate`), `AtProbe`, `AtStart`, `Length`}: whether a
-  `DeviceProperties` entry of that name was on the nub during matching and at `start` (ADR-0001 Q7a; reported, not a
-  gate),
+  `BAR`, `Offset`} or {`Error`}, `Personality` (`plain` or `gated`), `GateProperty` {`Name` (`rgpu-gate`), `AtProbe`,
+  `AtStart`, `Class`, `Length`}: whether a `DeviceProperties` entry of that name was on the nub during matching and at
+  `start`, with its class and length (ADR-0001 Q7a; reported, not a gate for the plain personality),
   `VFCT` {`Status`, `TableLength`, `ImageLength`, `ParseError`}, `VBIOS` {`ChecksumOK`, `IDsMatch`, `PartNumber`,
   `VendorID`, `DeviceID`, `FirmwareRevision`, `Bootup{Engine,Memory,Dispclk}KHz`, `DceRefclkKHz`, `I2cRefclkKHz`,
   `DisplayTableRevision`, `GPIOCount`, `Paths` [{`Connector`, `Instance`, `Transmitter`, `DDCLine`, `HPDPin`,
