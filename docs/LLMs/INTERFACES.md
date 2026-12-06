@@ -89,13 +89,17 @@ Consumed by the boot reporter and the Lead, nothing in macOS reads it.
   25.0, IOPCIFamily, IOACPIFamily (all boot KC).
 - **Boot-args:** `-rgpuoff` (kill switch, checked first) and `-rgpuidentify` (gate). Without the gate `probe` logs one
   line per probe and returns NULL. Names never contain `-phx` (the phxboot daemon matches two such patterns, RB-0009).
-- **Log:** subsystem `com.ryzentosh.gpu`, category `identify`, default level, every line prefixed `RyzentoshGPU: identify:`.
-  Secondary evidence only: no unified-log event of any OpenCore-injected kext was found on this machine (review of
-  PR #36); the property below is the record.
+- **Log:** every line goes to both the unified log (subsystem `com.ryzentosh.gpu`, category `identify`, default level,
+  the formatted line as one public string) and the kernel message buffer (`IOLog`, read with `ryzentosh-priv dmesg` on
+  the bench), prefixed `RyzentoshGPU: identify:`, at most 383 characters. Secondary evidence only: rungs 1A and 1B found
+  no unified-log line of this OpenCore-injected kext; the property below is the record (since 0.1.1, #39/Q7a).
 - **Property** `RyzentoshGPU Identify` on the (unregistered) object, a dictionary: `Gate`, `Status`
   (`identifyStatusName`), `PCI` {`Bus`, `Device`, `Function`, `VendorID`, `DeviceID`, `RevisionID`,
   `SubsystemVendorID`, `SubsystemID`, `ClassCode`, `BARs` [{`Register`, `Space`, `Prefetchable`, `Base`, `Length`}]},
-  `Console` {`Base`, `RowBytes`, `Width`, `Height`, `Depth`, `Display`, `Bytes`, `BAR`, `Offset`} or {`Error`},
+  `Console` {`Base` (without the flag bits), `BaseFlags`, `RowBytes`, `Width`, `Height`, `Depth`, `Display`, `Bytes`,
+  `BAR`, `Offset`} or {`Error`}, `GateProperty` {`Name` (`rgpu-gate`), `AtProbe`, `AtStart`, `Length`}: whether a
+  `DeviceProperties` entry of that name was on the nub during matching and at `start` (ADR-0001 Q7a; reported, not a
+  gate),
   `VFCT` {`Status`, `TableLength`, `ImageLength`, `ParseError`}, `VBIOS` {`ChecksumOK`, `IDsMatch`, `PartNumber`,
   `VendorID`, `DeviceID`, `FirmwareRevision`, `Bootup{Engine,Memory,Dispclk}KHz`, `DceRefclkKHz`, `I2cRefclkKHz`,
   `DisplayTableRevision`, `GPIOCount`, `Paths` [{`Connector`, `Instance`, `Transmitter`, `DDCLine`, `HPDPin`,
@@ -111,8 +115,9 @@ Consumed by the boot reporter and the Lead, nothing in macOS reads it.
 - **Console base flags** [V, KDK 25G241 `initialize_screen`, `PE_current_console`; seen in rung 1A]: `getConsoleInfo` returns
   `PE_state.video` unchanged. The low two bits of `v_baseAddr` are flags; the kernel uses `v_baseAddr & ~3`, as a physical
   address when bit 0 is set (or before VM is up), otherwise as a kernel virtual address (IOGraphics' `findConsole`
-  passes a mapped virtual address with bit 0 clear). Rung 1A saw 0xC80000001: the GOP framebuffer at offset 0 of BAR0.
-  `RyzentoshGPUIdentify` still publishes and places the raw value; fix in #39.
+  passes a mapped virtual address with bit 0 clear). Rungs 1A and 1B saw 0xC80000001 (1B without any Vermilion kext, read
+  before IONDRV attached): the GOP framebuffer at offset 0 of BAR0. Since 0.1.1 `RyzentoshGPUIdentify` publishes
+  `Base` = `v_baseAddr & ~3` and the low bits as `BaseFlags`, and places the console by the address (#39).
 
 ## Firmware tables: the video BIOS through ACPI `VFCT`
 

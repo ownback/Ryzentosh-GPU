@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-06 ~22:50 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-06 ~23:20 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell. Branch `feat/identify-1c`: the identify kext 0.1.1 for rung 1C (see the row below); STATE on main otherwise as after #53. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research, host code, and rung 1A's read-only identify kext (loaded once, 2026-12-04). No driver yet; ADR-0001 Decision 1 waits for the owner.
@@ -27,6 +27,7 @@ Dell; nothing private goes into the bench's clones. Each candidate boot is the O
 |---|---|---|
 | **Rung 0b (T-0011)** | TEST-INSTALL-CHECKLIST §8 | **passed** (boot 2026-12-06 21:05:44): IONDRV `.Display_boot` by name, score 20000, one mode 2560×1440×32 = rung 1A's console, one WindowServer, software compositor, no EDID. Q3: WindowServer starts 2.5 s before the system KC and opens the framebuffer 0.77 s after it. Q4 baseline: the aux KC already holds HighPoint IOP/RR and AppleMobileDevice. Q6 pass. Also: `AMDSupport` on the GPU in its own category; AGDC loaded, AGDP not; no accelerator, no Metal; iGPU off in the BIOS; Gen4 x16. GOP mode list not readable from macOS. Raw output: control plane `logs-local/test-install/20261206-215554/` |
 | **Rung 1B (T-0012)** | RUNG1-CANDIDATE "Rung 1B result" | **passed, P1 with one deviation** (boot 2026-12-06 21:24:49Z, Ryzentosh-EFI PR #26 staged by the Orchestrator): P1 (software side) to P6; our object read the console before IONDRV. **#39 answered:** the console base's bit 0 is set before the graphics stack loads. **No `os_log` line** from the injected kext was found (1A and 1B). Every helper restart leaves a shutdown-stall report (deviation accepted by the Orchestrator). Evidence: control plane `logs-local/rung1b/`. Dev EFI rolled back to d079c0c [V, Orchestrator] |
+| **Identify 0.1.1, rung 1C (T-0014)** | `feat/identify-1c`, `src/controller/` | #39's fix (`Base` without the flag bits, `BaseFlags`), every log line also through `IOLog`, `GateProperty` for Q7a (`rgpu-gate` at probe/start). Identify host tests pass on the Dell (9/9; the full suite needs macOS headers). **Not yet built as a kext:** `make kextcheck kext symbols kclink` need the bench (a window from the Orchestrator); then Fable, then the EFI candidate (two boots, 1C-a without and 1C-b with the `DeviceProperties` entry) through the EFI Lead |
 
 ## ADR-0001 rung 1 (second GPU Lead, 2026-12-04, claude-opus-5-5)
 Brief from the Root Orchestrator (thread a7693a13…): get rung 1 ready for a candidate boot; build and host checks only,

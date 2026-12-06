@@ -47,7 +47,18 @@ constexpr size_t kMaxPciBars = 7;
 // entry is ignored. Never reads past length.
 size_t parseAssignedAddresses(const uint8_t *bytes, size_t length, PciBar *out, size_t max);
 
-// Where the boot console (the GOP framebuffer the firmware left) lies within the BARs.
+// The kernel's console base address carries flags in its two low bits (bit 0: the address is physical); the kernel
+// masks them off before it uses the address (KDK 25G241 initialize_screen: & ~3). Rungs 1A and 1B saw 0xC80000001 for a
+// framebuffer at the start of BAR0 (#39).
+constexpr uint64_t kConsoleBaseFlagBits = 3;
+constexpr uint64_t consoleBaseAddress(uint64_t baseWithFlags) { return baseWithFlags & ~kConsoleBaseFlagBits; }
+constexpr uint32_t consoleBaseFlags(uint64_t baseWithFlags)
+{
+    return static_cast<uint32_t>(baseWithFlags & kConsoleBaseFlagBits);
+}
+
+// Where the boot console (the GOP framebuffer the firmware left) lies within the BARs. `base` is an address without the
+// flag bits (consoleBaseAddress).
 struct ConsolePlacement {
     bool inside;          // the whole console (rowBytes * height) is inside one memory BAR
     uint8_t configRegister;

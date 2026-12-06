@@ -13,4 +13,4 @@ __private_extern__ kmod_start_func_t *_realmain = 0;
 __private_extern__ kmod_stop_func_t *_antimain = 0;
 __private_extern__ int _kext_apple_cc = __APPLE_CC__;
 
-__attribute__((visibility("default"))) KMOD_EXPLICIT_DECL(com.ryzentosh.gpu, "0.1.0", _start, _stop)
+__attribute__((visibility("default"))) KMOD_EXPLICIT_DECL(com.ryzentosh.gpu, "0.1.1", _start, _stop)

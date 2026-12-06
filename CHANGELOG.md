@@ -3,6 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: research → alpha → beta → stable.
 
 ## [Unreleased]
+- Identify kext 0.1.1 (test-only): the console base is published without the kernel's flag bits (#39), each log line also goes to the kernel message buffer through `IOLog`, and the result reports whether a `DeviceProperties` property `rgpu-gate` is on the GPU nub during matching and at start (ADR-0001 Q7a) (2026-12-06).
 - HDR metadata from macOS: nothing Apple ships in 25G241 was found sending `kIOFBHDRMetaDataAttribute`; CoreDisplay's only packet is Apple's EDR packet. Our framebuffer takes HDR static metadata from the EDID and will answer `'hdrm'` as Apple's driver does without reading the value (read-only RE of the KDK kexts and the shared cache, #31, 2026-12-04).
 - Display defaults follow the owner's choices: `defaultPublishPolicy` keeps the display's own VRR floor and offers HDMI HDR10 twins up to 120 Hz and FRL 6G x3, so HDMI HDR above 120 Hz (1440p@240 among them) or above 6G x3 (4K60 and 4K120) stays off (#43, 2026-12-04).
 - ADR-0001 rung 1A passed on hardware (2026-12-04): the identify kext ran next to the known-good stack, P1 to P6 pass; the console base's low bit is a kernel flag (#39) (`docs/LLMs/RUNG1-CANDIDATE.md`, T-0010).
