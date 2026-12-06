@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-04 late by the Project Lead (claude-opus-5-5 / xhigh); session ended after #44. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-06 ~22:20 by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research + first host code (M1.0/M1.2/M1.3a). Nothing is built or loaded as a kext yet; ADR-0001 Decision 1 waits for the owner.
@@ -15,6 +15,18 @@ Research + first host code (M1.0/M1.2/M1.3a). Nothing is built or loaded as a ke
 | PR #25 (#22) HDR metadata packets | squash 16ba8d1 on main | **merged 2026-12-01**; #22 closed. `feat/22-hdr-metadata` may be deleted. Open contract: #31 |
 | PR #27 (part of #23) VBIOS path parser, tests | squash 1bea4e7 on main | **merged 2026-12-01**; #23 stays open. Follow-ups: #32 |
 | Bridge task 0006 (HDMI HDR@240 4:2:2, measured bpc, GravityMark repeats) | control plane `tools/bridge/inbox/0006` | drafted by this Lead; the owner decides when |
+
+## Dev bench (2026-12-06, this Lead)
+The test installation is now the permanent **dev bench**: macOS "Ryzentosh" 25G241 on the container on disk0s3, booted
+by default by the internal dev EFI (Ryzentosh-EFI PR #25, d079c0c: C′ without Vermilion). Access from the Dell:
+`ssh -o HostKeyAlias=10.0.0.64 ryzentosh-dev` (key login, user without general sudo; `ryzentosh-priv` as on the daily,
+which mounts the ESP read-write, so not used for reading). Repos there are read-only clones; GitHub writes stay on the
+Dell; nothing private goes into the bench's clones. Each candidate boot is the Orchestrator's decision.
+
+| Item | Where | State |
+|---|---|---|
+| **Rung 0b (T-0011)** | TEST-INSTALL-CHECKLIST §8 | **passed** (boot 2026-12-06 21:05:44): IONDRV `.Display_boot` by name, score 20000, one mode 2560×1440×32 = rung 1A's console, one WindowServer, software compositor, no EDID. Q3: WindowServer starts 2.5 s before the system KC and opens the framebuffer 0.77 s after it. Q4 baseline: the aux KC already holds HighPoint IOP/RR and AppleMobileDevice. Q6 pass. Also: `AMDSupport` on the GPU in its own category; AGDC loaded, AGDP not; no accelerator, no Metal; iGPU off in the BIOS; Gen4 x16. GOP mode list not readable from macOS. Raw output: control plane `logs-local/test-install/20261206-215554/` |
+| **Rung 1B candidate** | RUNG1-CANDIDATE "Rung 1B on the dev bench" | proposal: the 60595c0 binary of 1A on the dev EFI (index 13, ` -rgpuidentify`). Answers #39 (console base bit 0 without Vermilion) and whether injected kexts' `os_log` reaches the log. Waits for review and the Orchestrator |
 
 ## ADR-0001 rung 1 (second GPU Lead, 2026-12-04, claude-opus-5-5)
 Brief from the Root Orchestrator (thread a7693a13…): get rung 1 ready for a candidate boot; build and host checks only,
@@ -65,10 +77,10 @@ Read-only RE done 2026-12-04; write-up in INTERFACES "HDR metadata from macOS". 
 - Nothing delegated.
 
 ## Next step (exact)
-1. #29, #32, #30, #31 in that order, one small PR each, Fable review on each final head; the Orchestrator merges. Then stop and report. No kext, no ADR-0001 Decision 1, no new milestone.
-2. ADR-0001 (#19): waits for the owner (list in #19's STATE: Recovery look, test installation, VRR floor, HDMI HDR@240, firmware source).
-3. Rule (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR. Privacy rule: no image bytes, table checksums or unit identity; a VBIOS build name is fine. Reading anything under `.private` needs a new OK.
-4. For the next bridge task: a read-only IP-discovery capture for #23 (not asked for yet).
+1. Dev bench: rung 1B when the Orchestrator decides the boot; collect the evidence listed in RUNG1-CANDIDATE over ssh, record it in T-0010 and the candidate file.
+2. Then, in the order of TEST-INSTALL-CHECKLIST §6: Q4 restore test (item 6, needs a way to install into the bench's aux KC: from inside the bench, which needs root there), the Q7 probe (item 7, its own reviewed PR), the T-0002 30-minute use on IONDRV (item 10).
+3. ADR-0001 (#19): the owner's answers are in; Decision 1 still open. Update its Q table from §8 (Q3, Q4 baseline, Q6, rung 0b) when #19 is next touched.
+4. Rule (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR. Privacy rule: no image bytes, table checksums or unit identity; a VBIOS build name is fine. Reading anything under `.private` needs a new OK.
 
 ## Blockers
 - Anything that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` waits for Decision 1 and Q6. The known-good is a "squat boot" and its picture depends on the auxiliary KC (RB-0007 §6). Its daemon also runs in candidate boots on that installation and its pre-start hook looks for staged files on every EFI partition (ADR Decision 6); today's candidates keep VermilionBoot and nothing is staged (Orchestrator, read-only check 2026-12-01).
