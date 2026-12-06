@@ -272,3 +272,70 @@ Rung 2 (ADR-0001 Decision 9): publish one `IOFramebuffer` over the existing GOP 
   i.e. read-write, as root (`tools/boot-report`, `oc_logs`). In the test installation that conflicts with "test
   scripts never mount other volumes" (RB-TEST-INSTALL §4). Proposal: there, mount read-only (`diskutil mount readOnly`)
   or skip that step.
+
+## 8. Result on the dev bench (boot of 2026-12-06 21:05:44): rung 0b passed
+
+**What changed since §1 was written.** The test installation became the permanent **dev bench**: macOS "Ryzentosh",
+25G241, booted by the internal dev EFI (Ryzentosh-EFI PR #25, head d079c0c: the C′ tree minus `VermilionBoot`,
+`VermilionTrust` and `VermilionAudio`, 13 kexts, no `DeviceProperties`, `boot-args` in `NVRAM/Delete`,
+`DisableVariableWrite` true), which is the BIOS default. The daily installation boots only F8 → USB. The disks were
+renumbered: the bench's container is on **disk0s3** (offset 616562688000, as RB-TEST-INSTALL planned for "disk0s5"),
+the daily one on disk0s4. The Lead ran the §3 script unchanged over ssh, 50 minutes after boot (21:55:54; 11 s, no
+error output). It changes nothing but its own output directory, `/Users/Shared/rgpu-observe/` on the bench, where the
+output still is; a copy is in the control plane's `logs-local/test-install/20261206-215554/`, not in git. Values
+below are [V] from that output unless marked.
+
+| # | Observation | Seen | |
+|---|---|---|---|
+| 0b.1 | Graphical screen after the verbose text | the owner saw a picture without acceleration (Orchestrator, 2026-12-06) | pass |
+| 0b.2 | One `IONDRVFramebuffer`, child of the GPU nub 3:0:0, category `IOFramebuffer` | `.Display_boot`, class `IONDRVFramebuffer`, under `VGA@0` (`pcidebug` 3:0:0), `IOMatchCategory` `IOFramebuffer` | pass |
+| 0b.3 | Which personality won | the name personality: `IONameMatched` `display`, `IOProbeScore` 20000 | recorded |
+| 0b.4 | IONDRV's mode | one mode, ID 100: 2560×1440 (`IOFBConfig` `DM`), `IOFBMemorySize` 14,745,600 = 2560 × 1440 × 4, 32-bit (`system_profiler`): **equal to rung 1A's `Console` in width, height, depth and size**; row bytes 10240 follows from the size [I], the base isn't published | pass |
+| 0b.5 | No Vermilion | no `Phx*`, `NMX*` or `org.vermilion.*`; `phxfb-squat` is still 1 in NVRAM (shared; nothing reads it here) | pass |
+| 0b.6 | `GPU: FB: 1 of 1 opened`, `Software compositor activated.`, one WindowServer | all three; one PID. The compositor line appears twice: two calls from the same call site 2.5 µs apart (same thread and trace ID); that it is one activation is [I], and "once" passes on that [I] | pass |
+| 0b.7 | One display | "Unknown Display", vendor `unkn` (0x756e6b6e), product 0x717, 2560×1440, main, online: **IONDRV has no EDID** (§6 item 11) | recorded |
+| 0b.8 | IONDRV/IOGraphics kernel lines | `IOG flags 0x3 (0x51)` at 21:05:50.011 and GTrace synchronization points; nothing from IONDRVSupport | recorded |
+
+**Q3 (WindowServer and the framebuffer).** Times are wall-clock seconds of 21:05. Kernel start 44.563
+(`kern.boottime`). WindowServer's first line at 47.447, **2.5 s before** the system KC (IONDRV's collection) was loaded at
+49.971; the aux KC 18 ms later (49.989); `GPU: FB: 1 of 1 opened` at 50.736, i.e. 0.77 s after the system KC and 3.3 s
+after WindowServer's first line (known-good: 8.0 to 9.4 s); software compositor at 52.044. So **the first WindowServer
+starts 2.5 s before any framebuffer can exist** [V: IOGraphicsFamily and IONDRVSupport come from the system KC]. It logs
+nothing between "Server is starting up" at 47.605 and its next line at 50.509; that it waits for a framebuffer in that
+gap, and that the wait ends because IONDRV attached, is [I]. For Decision 5: a framebuffer matched from the aux KC in the
+same pass would be there about 0.7 s before WindowServer opens one [I].
+
+**Q4 baseline.** The fresh installation already has an auxiliary KC (917,504 bytes, built at installation): Apple's
+three default third-party kexts, `com.highpoint-tech.kext.HighPointIOP`, `…HighPointRR` and
+`com.apple.driver.AppleMobileDevice`. kernelmanagerd logs "performing auxiliary activation for the first time this boot"
+and "No fileset UUID for auxKC" (an error line in a working boot). The Q4 restore test starts from this state, not from
+"no aux KC" as §5 expected.
+
+**Q6.** 25G241; root volume "Ryzentosh" on the container on disk0s3; SIP as on the daily (custom configuration,
+`csr-active-config` 0x0A03 in the dev EFI); boot-args the dev EFI's (`-v keepsyms=1 debug=0x100 pci=0x8000000
+ipc_control_port_options=0 phxdebug=1`, no `-rgpuidentify`; `phxdebug=1` is a leftover, unused here); no Vermilion;
+the daily's volumes unmounted; NVRAM `phxfb-squat` untouched. **Pass.**
+
+**Also seen (not in the checklist):**
+- **`AMDSupport` attaches to the GPU**: Apple's `com.apple.kext.AMDSupport` 7.0.1, category `AMDSupport` (its own),
+  score 65050, matched by vendor 0x1002 and display class. It doesn't compete with IONDRV and is also on the daily. It
+  will sit next to our driver too [I]; what its `start` does to the nub (open, memory enable, interrupts) isn't known,
+  which matters from rung 2 on.
+- **AGDC/AGDP:** `AppleGraphicsDeviceControl` 8.1.12 and its `AGDCPluginDisplayMetrics` are loaded;
+  `AppleGraphicsDevicePolicy` ships but isn't loaded, and no AGDP object exists. SMBIOS model MacPro7,1.
+- **No accelerator, no Metal:** no `IOAccelerator` object, no Metal line in `system_profiler`; VRAM shows as 14 MB
+  (IONDRV's framebuffer).
+- **The iGPU isn't visible:** the second `VGA@0` nub is 1022:14de, class 0x130000, at 14:0.0 (a PCIe dummy function);
+  no 1002:164e anywhere in the registry. So the iGPU is off in the BIOS [I] (#46 needs it on).
+- **PCIe link:** Gen4 x16 at the GPU function and at the card's upstream port (link status 0x1104 on both); the root
+  port reads Gen4 x16 too.
+- **Sleep:** `pmset` sleep 10, displaysleep 10, hibernatemode 0. In this boot the display went off and on under IONDRV
+  several times (off 21:25, on 21:37, off 21:58, on 22:07) and the bench stayed reachable; the system itself hasn't slept
+  (`kern.sleeptime` 0). System sleep and wake under IONDRV are untested.
+- **GOP mode list:** not readable from macOS. The OpenCore file logs the boot reporter collected earlier (internal ESP,
+  last on 2026-12-05) hold only boot.efi's log (no graphics lines); IONDRV offers the one mode GOP left. A list would need OpenCore's own log at info level, or the
+  firmware shell, i.e. a config change and a boot.
+
+**For §6:** item 2 (rung 0b) **done**; item 9 has its first measurement (Q3 above); item 10's baselines exist (one
+WindowServer, software compositor; the 30-minute T-0002 use hasn't been done); item 11 confirmed (no EDID under IONDRV).
+
