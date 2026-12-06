@@ -178,7 +178,10 @@ Variant B of RB-0009: the same kext **without** the Vermilion stack, on the dev 
 Orchestrator, who holds the EFI lock, builds or checks the package and does the reboot.
 
 **Why this binary.** The kext built at **60595c0**, the bytes rung 1A booted (`9a780c96…`, Info.plist `0e80282c…`, see
-"Artifact"). Then the only difference from 1A is the missing Vermilion stack, so the two results compare directly. Not
+"Artifact"). Then the kext is the same, and what differs from 1A is the missing Vermilion stack and what follows from it: another
+installation (no phxboot daemon, a different aux KC) and IONDRV attached to the GPU instead of the squatter. The two
+results compare directly. The artifact was rebuilt on the bench at 60595c0 (2026-12-06, `make kext` in a `git archive`
+of it) and gives exactly `9a780c96…` and `0e80282c…`. Not
 from main: main builds a different binary (#34's parser changes), and #39's fix comes with the next Identify code PR.
 
 **The change, on the dev EFI tree (Ryzentosh-EFI PR #25, d079c0c), nothing else:**
@@ -188,21 +191,27 @@ from main: main builds a different binary (#34's parser changes), and #39's fix 
    one thing changes): `-v keepsyms=1 debug=0x100 pci=0x8000000 ipc_control_port_options=0 phxdebug=1 -rgpuidentify`.
 
 Unchanged and checked in d079c0c: `boot-args` in `NVRAM/Delete`, `DisableVariableWrite` true, no `DeviceProperties`, no
-`Kernel/Block`, `SecureBootModel` Disabled. Nothing changes in either macOS installation.
+`Kernel/Block`, `SecureBootModel` Disabled; the tree still has its one `Kernel/Patch` (the AGDP board-id patch), inert
+here because AGDP isn't loaded [I]. Nothing changes in either macOS installation.
 
 **What it answers beyond 1A:**
 - **#39:** whether the console base's bit 0 is set without VermilionBoot. Rung 1A saw `Base` 0xC80000001 next to the
-  squatter; here nothing but the booter and the kernel touch it.
+  squatter; here only the booter and the kernel have touched it when we read: our `start` runs in the boot-KC pass,
+  about 5 s before IONDRV can load (P2 shows the order). `getConsoleInfo` returns the kernel's current console
+  description, which IOFramebuffer may replace when it takes the console [I], so the order matters.
 - **The unified log:** whether `os_log` from an OpenCore-injected kext reaches the log on a clean system. Rung 1A had
   none, from no injected kext at all; the cause is unknown.
 - **Coexistence with IONDRV** (instead of the squatter): our own category must leave IONDRV's attach unchanged.
 - A repeat of 1A's PCI, VFCT and VBIOS results, now without Vermilion.
 
 **Pass (all of them):**
-- **P1** no panic; the same desktop as rung 0b: one WindowServer, `GPU: FB: 1 of 1 opened`, `Software compositor
-  activated.`; `.Display_boot` (`IONDRVFramebuffer`) still holds `IOFramebuffer` with `IONameMatched` `display`, score
-  20000; the owner's picture (or, without the owner, the same `system_profiler` display as in §8: 2560×1440, main).
-- **P2** `RyzentoshGPUIdentify` under `VGA@0` (3:0:0), `!registered`, `Gate` `-rgpuidentify`, `Status` `ok`.
+- **P1** no panic: no file in `/Library/Logs/DiagnosticReports` (rung 0b: only the `DiagnosticLogs` folder), one kernel
+  banner for the boot, `kern.bootargs` ends in `-rgpuidentify`. The same desktop as rung 0b: one WindowServer, `GPU: FB:
+  1 of 1 opened`, `Software compositor activated.`; `.Display_boot` (`IONDRVFramebuffer`) still holds `IOFramebuffer`
+  with `IONameMatched` `display`, score 20000. The owner's picture; without the owner, P1 covers the software side only
+  (IONDRV attached, WindowServer opened it): a dark panel can't be excluded until the owner looks.
+- **P2** `RyzentoshGPUIdentify` under `VGA@0` (3:0:0), `!registered`, `IOMatchedAtBoot`, **its registry entry ID below
+  `.Display_boot`'s**, `Gate` `-rgpuidentify`, `Status` `ok`.
 - **P3** PCI 3:0.0 1002:744c rev 0xc8, subsystem 1eae:7901, class 0x030000, the five BARs of 1A.
 - **P4** `Console`: 2560×1440, depth 32, row bytes 10240, inside BAR 0x10. **Record `Base` and `Offset` exactly**: an
   even base answers #39 as "the flag came from the Vermilion boot", an odd one as "the booter or kernel sets it".
@@ -210,16 +219,20 @@ Unchanged and checked in d079c0c: `boot-args` in `NVRAM/Delete`, `DisableVariabl
 - **P6** exactly three children of the GPU nub: `AMDSupport`, `.Display_boot`, ours.
 - **Recorded, not judged:** whether the `com.ryzentosh.gpu` log lines appear.
 
-**Fail, hardware side** (panic, hang, dark, or a desktop unlike rung 0b's): the dev EFI is the BIOS default, so a panic
-repeats at every boot; the bench is unreachable until the owner picks the USB with F8. Then the daily installation is
-reachable over ssh again, and the Orchestrator restores the dev EFI's `EFI/OC.prev` from there. **Precondition:** the
-USB stick is attached and the owner can press F8 within the window, or the Orchestrator accepts that the bench stays down
-until then. **Fail, software side** (P2 to P6, boot otherwise normal): no rollback needed; evidence into the PR.
+**Fail, hardware side** (panic, hang, dark, or a desktop unlike rung 0b's; **no ssh 10 minutes after the restart counts
+as one**, since a hang and a panic loop look the same from outside): the dev EFI is the BIOS default, so a panic repeats
+at every boot; the bench is unreachable until the owner picks the USB with F8. Then the daily installation is reachable
+over ssh again, and the Orchestrator restores the dev EFI's `EFI/OC.prev` from there. **Preconditions:** the staging
+creates `EFI/OC.prev`; the USB stick is attached and the owner can press F8 within the window, or the Orchestrator accepts
+that the bench stays down until then; on that path the daily boots, and its daemon's pre-start hook mounts every EFI
+partition and runs staged files, so nothing may be staged under `vermilion/` on the dev ESP either (see "Risks for the
+known-good"). **Fail, software side** (P2 to P6, boot otherwise normal): no rollback needed; evidence into the PR.
 
-**Evidence the Lead collects over ssh, read-only, after the boot:** `ioreg -a -l -r -c RyzentoshGPUIdentify` and `ioreg
+**Evidence the Lead collects over ssh, read-only, right after the boot** (the bench sleeps after 10 minutes idle, and a
+failed wake under IONDRV, never tested, is not judged as a 1B result): `ioreg -a -l -r -c RyzentoshGPUIdentify` and `ioreg
 -l -w0 -r -d2 -n VGA@0` into `logs-local/rung1b/`; `/usr/bin/log show --last boot --style compact --predicate
 'subsystem == "com.ryzentosh.gpu"'`; the §3 script of TEST-INSTALL-CHECKLIST for P1. The result goes here and into
-TESTPLAN T-0010.
+TESTPLAN T-0012.
 
 **Afterwards:** the dev EFI goes back to d079c0c, so the bench is rung 0b's baseline again, unless the Orchestrator wants
 to keep the kext, gated, for the Q4 test (TEST-INSTALL-CHECKLIST §6 item 6).
