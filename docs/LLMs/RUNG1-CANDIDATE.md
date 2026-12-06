@@ -329,3 +329,28 @@ mean another driver reads it; then roll back.**
 **Fail and way back:** as rung 1B (the dev EFI is the BIOS default; a hardware-side failure needs the owner at F8 → USB;
 then `EFI/OC.prev`). Q7b (an aux personality against IONDRV) is not part of this; it waits for the approval question.
 
+## Rung 1C-a result (boot of 2026-12-06 23:41:09 CET, 22:41:09Z): passed
+
+Staged by the Orchestrator under the EFI lock as Ryzentosh-EFI PR #27 (head a20f864; live tree 763f63cb… → 53fa84fc…,
+equal to the dry run; `EFI/OC.prev` = 763f63cb…, d079c0c; config `fd27d725…` in the repository, identical to 1B's),
+restarted at 22:40:14Z, ssh back at 22:41:33Z. The Lead ran `rgpu-1c-evidence.sh` (read-only; the kernel buffer first)
+at 22:41:49Z, 40 s after boot; output in the control plane's `logs-local/rung1c/boot-20261206-224109Z-1ca/`, not in git.
+Kext `eca46be8…` (0b2d987).
+
+| | Criterion | Seen [V] | |
+|---|---|---|---|
+| P1 | no report newer than boot, no panic; rung 0b's desktop | `kern.bootargs` ends in `-rgpuidentify`; one kernel banner; the newest report is a shutdown stall from 23:40:19, before `kern.boottime` 23:41:09 (`ls -laT`), no panic file. One WindowServer: "Server is starting up" 41:12.531, `GPU: FB: 1 of 1 opened` 41:15.629, compositor 41:16.942. `.Display_boot` holds `IOFramebuffer`, display, 20000. The checker printed FAIL: the evidence script's filter took `usec` for `sec` from `kern.boottime` and listed every report as new; fixed after this boot (the filter now gives none for this boot) | pass |
+| P2 | one object, read order | one `RyzentoshGPUIdentify`, `Personality` `plain`, `Status` ok, `IOMatchedAtBoot`, entry ID 0x100000393 below `.Display_boot`'s 0x100000581 | pass |
+| P3 | PCI | 3:0.0, 1002:744c, revision 0xc8, five BARs as in 1A/1B | pass |
+| P4 | console, #39 | **`Base` 0xC80000000, `BaseFlags` 1, `Offset` 0**, BAR 0x10, 2560×1440×32, row bytes 10240, 14,745,600 bytes | pass |
+| P5 | VFCT and VBIOS | VFCT ok; paths DP 1 A 3/4 13500, DP 2 E 4/5 13500, DP 3 B 2/3 13500, HDMI 4 D 0/1 12000 = RB-0008; dispclk 625,000 kHz | pass |
+| P6 | children of the 3:0:0 nub | exactly `AMDSupport`, `.Display_boot`, `RyzentoshGPUIdentify` | pass |
+| P7 | gate property, no gated object | `GateProperty` `AtProbe` false, `AtStart` false, `Class` `none`; no `gated` object | pass |
+| P8 | negative control | no `rgpu-gate` on the nub in ioreg | pass |
+| log | recorded | **no `RyzentoshGPU` line in the kernel buffer**, read 40 s after boot: the buffer had already wrapped (its first lines are sandbox messages from after login), so the boot-KC pass's lines were gone either way [V for the wrap]. No line in the unified log. No `oslog` sysctl counters on 25G241 | recorded |
+
+**What it establishes:** #39's fix works on hardware (the console is placed at offset 0 of BAR0); the plain personality
+behaves as in 1B with the new code; without the property neither the read nor the gated personality sees anything (the
+negative control for 1C-b). The kernel buffer can't show this kext's early lines on a verbose boot of this bench, because
+it wraps before ssh is up; log lines stay unavailable as evidence here, and the ioreg dictionary remains the record.
+
