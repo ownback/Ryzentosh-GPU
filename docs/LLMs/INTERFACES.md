@@ -91,17 +91,20 @@ Consumed by the boot reporter and the Lead, nothing in macOS reads it.
   exists only if passive matching on the EFI property succeeded (ADR-0001 Q7a, option (b)'s gate). Libraries: kpi.iokit, kpi.libkern
   25.0, IOPCIFamily, IOACPIFamily (all boot KC).
 - **Boot-args:** `-rgpuoff` (kill switch, checked first) and `-rgpuidentify` (gate). Without the gate `probe` logs one
-  line per probe and returns NULL. Names never contain `-phx` (the phxboot daemon matches two such patterns, RB-0009).
-- **Log:** every line goes to both the unified log (subsystem `com.ryzentosh.gpu`, category `identify`, default level,
-  the formatted line as one public string) and the kernel message buffer (`IOLog`, read with `ryzentosh-priv dmesg` on
-  the bench), prefixed `RyzentoshGPU: identify:`, at most 383 characters. Secondary evidence only: rungs 1A and 1B found
-  no unified-log line of this OpenCore-injected kext; the property below is the record (since 0.1.1, #39/Q7a).
+  line per probe and returns NULL (one line per matching personality: two when the `rgpu-gate` property is on the nub). Names never contain `-phx` (the phxboot daemon matches two such patterns, RB-0009).
+- **Log:** every line is formatted once (at most 383 characters, prefixed `RyzentoshGPU: identify:`) and sent to `os_log`
+  (subsystem `com.ryzentosh.gpu`, category `identify`, default level, one public string) and to `IOLog`. By public xnu
+  (`libkern/os/log.c`), `os_log` itself also copies each message into the kernel message buffer, and `IOLog` writes there
+  too, so a line may appear twice in `ryzentosh-priv dmesg`, the `os_log` copy without its own newline [I, not checked
+  against 25G241]. Rungs 1A and 1B found no line of this OpenCore-injected kext in the unified log, and none in the
+  kernel buffer in 1B, where whether the buffer still reached back to boot wasn't checked. The property below is the
+  record; the log is secondary evidence.
 - **Property** `RyzentoshGPU Identify` on the (unregistered) object, a dictionary: `Gate`, `Status`
   (`identifyStatusName`), `PCI` {`Bus`, `Device`, `Function`, `VendorID`, `DeviceID`, `RevisionID`,
   `SubsystemVendorID`, `SubsystemID`, `ClassCode`, `BARs` [{`Register`, `Space`, `Prefetchable`, `Base`, `Length`}]},
   `Console` {`Base` (without the flag bits), `BaseFlags`, `RowBytes`, `Width`, `Height`, `Depth`, `Display`, `Bytes`,
   `BAR`, `Offset`} or {`Error`}, `Personality` (`plain` or `gated`), `GateProperty` {`Name` (`rgpu-gate`), `AtProbe`,
-  `AtStart`, `Class`, `Length`}: whether a `DeviceProperties` entry of that name was on the nub during matching and at
+  `AtStart`, `Class`, `Length` (only for an OSData value)}: whether a `DeviceProperties` entry of that name was on the nub during matching and at
   `start`, with its class and length (ADR-0001 Q7a; reported, not a gate for the plain personality),
   `VFCT` {`Status`, `TableLength`, `ImageLength`, `ParseError`}, `VBIOS` {`ChecksumOK`, `IDsMatch`, `PartNumber`,
   `VendorID`, `DeviceID`, `FirmwareRevision`, `Bootup{Engine,Memory,Dispclk}KHz`, `DceRefclkKHz`, `I2cRefclkKHz`,

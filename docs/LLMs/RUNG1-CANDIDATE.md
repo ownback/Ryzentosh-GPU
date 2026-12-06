@@ -285,12 +285,16 @@ hand.
 The identify kext at version 0.1.1 (this PR): `Base` without the flag bits and `BaseFlags` (#39), every log line also
 through `IOLog`, a `GateProperty` entry (does a `DeviceProperties` property `rgpu-gate` sit on the nub at `probe` and at
 `start`, with which class and length?), and a **second personality gated by `IOPropertyMatch` on that property** (own
-match category), so passive matching on the property is tested directly, as option (b)'s gate would use it. Approved in principle by the Orchestrator; the exact binary hash comes from the build on the bench of the
-reviewed head. **Two boots, one change each** (the rule is one change per boot):
+match category), so passive matching on the property is tested directly, as option (b)'s gate would use it. Approved in
+principle by the Orchestrator. **Binary** (built on the bench at 0b2d987, 2026-12-06; Fable "ready for head 0b2d987"):
+`Contents/MacOS/RyzentoshGPU` `eca46be821364c02345e491ed0e683995b2266ebd2ecb35599d6046e3438e4d8`, `Contents/Info.plist`
+`ef66e9fbf59235cb72d5043ea20866d6eaa309971d31f4b18c0dea8fb5e43d17`; `symbols` 309 exported, `kclink` with OpenCore 1.0.8
+(6fe4d15c): injected, 309 of 309 imports resolved, none to address 0. Later docs-only commits don't change it (`git diff
+0b2d987 -- src tests tools Makefile` is empty). **Two boots, one change each** (the rule is one change per boot):
 
 | Boot | Dev EFI change (on d079c0c) | What it shows |
 |---|---|---|
-| **1C-a** | the 0.1.1 kext at `Kernel/Add` index 13 and ` -rgpuidentify` (as 1B, new binary) | the fixed `Console` (`Base` 0xC80000000, `BaseFlags` 1, `Offset` 0); whether the `IOLog` lines reach the kernel buffer; **one** object (`Personality` `plain`) with `GateProperty` `AtProbe` and `AtStart` **false**; no `gated` object (the negative control) |
+| **1C-a** | the 0.1.1 kext at `Kernel/Add` index 13 and ` -rgpuidentify` (as 1B, new binary) | the fixed `Console` (`Base` 0xC80000000, `BaseFlags` 1, `Offset` 0); whether our lines appear in the kernel buffer, and how often each; **one** object (`Personality` `plain`) with `GateProperty` `AtProbe` and `AtStart` **false**; no `gated` object (the negative control) |
 | **1C-b** | 1C-a plus one `DeviceProperties/Add` entry for the GPU: path `PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x0,0x0)/Pci(0x0,0x0)`, key `rgpu-gate`, `<data>AQ==</data>` (one byte, 0x01) | **two** objects, `plain` and `gated`, both with `GateProperty` `AtProbe` and `AtStart` **true**, `Class` OSData, `Length` 1: Q7a answered for the boot-KC pass, for both a read and passive matching |
 
 The device path follows the GPU's IOService path on the bench, `PCI0@0/AppleACPIPCI/GPP0@1,1/IOPP/SWUS@0/IOPP/SWDS@0/IOPP/VGA@0`
@@ -303,11 +307,22 @@ restarts leave shutdown-stall reports), P4 as `Base` 0xC80000000, `BaseFlags` 1,
 `GateProperty` has `AtProbe` and `AtStart` false and `Class` `none`, and no `gated` object exists; **P8 (control)**
 `ioreg` after login shows no `rgpu-gate` on the GPU nub. Recorded: the `RyzentoshGPU: identify:` lines in
 `ryzentosh-priv dmesg` (and whether the kernel buffer still reaches back to the boot-KC pass: the line `identify: start`
-or the kernel banner in it), and in the unified log.
-**Pass, 1C-b:** as 1C-a, but P6 with **two** `RyzentoshGPUIdentify` objects; **P7** one `plain` and one `gated`, each
-with `AtProbe` and `AtStart` true, `Class` `OSData`, `Length` 1; **P8 (positive control)** `ioreg` after login shows
-`rgpu-gate` = <01> on the GPU nub. If P8 fails, the path or the injection is wrong and the boot answers nothing; if P8
-passes and `AtProbe` is false, the property arrives after matching. P1's IONDRV facts unchanged (the property is ours
+or the kernel banner in it), and in the unified log. **Read `ryzentosh-priv dmesg` first** (the buffer wraps), record
+its first timestamp or the kernel banner, and for each `RyzentoshGPU: identify:` message whether it appears once or
+twice: `os_log` and `IOLog` may both write it there [I], so a hit doesn't show that `IOLog` works where `os_log` didn't.
+If `sysctl -a` lists an `oslog` unresolved-message counter on 25G241, record it (read-only). `system_profiler` may name
+either of our objects as the display path's last child: recorded, not judged.
+**Pass, 1C-b:** as 1C-a, but P6 with **two** `RyzentoshGPUIdentify` objects; **P2 for both:** each `IOMatchedAtBoot`
+and **each with a registry entry ID below `.Display_boot`'s** (for the gated object this is the Q7a answer: it matched in
+the boot-KC pass, not in a later rematch); **P7** one `plain` and one `gated`, each with `AtProbe` and `AtStart` true,
+`Class` `OSData`, `Length` 1; **P8 (positive control)** `ioreg` after login shows `rgpu-gate` = <01> on the GPU nub.
+How to read the other outcomes:
+- P8 fails: the path or the injection is wrong; the boot answers nothing.
+- P8 passes, the plain object's `AtProbe` is false: the property arrives after the boot-KC pass. A gated object may then
+  still appear from a later rematch, with an entry ID above `.Display_boot`'s; that is "late", not a pass.
+- The plain object sees the property (`AtProbe` true, `OSData`, `Length` 1) and **no gated object exists:** the fault is
+  on the personality side (OpenCore's re-export of the Info.plist, or the catalogue's matching), not the property; a
+  fail of the gated personality, recorded as such. P1's IONDRV facts unchanged (the property is ours
 and inert: no `AAPL,` prefix, nothing IONDRV, AMDSupport or AGDP reads [I]); **a picture or IONDRV change in 1C-b would
 mean another driver reads it; then roll back.**
 
