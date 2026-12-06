@@ -1,6 +1,6 @@
 # ADR-0001: display driver (M1.0)
 
-Status: **proposed, 2026-12-01.** 2026-12-04: the owner's answers are recorded (VRR floor 48 Hz, HDMI HDR@240 off, test installation planned by the EFI Lead; firmware source still open), and the HDR/EDR paragraph of Decision 3 is updated after #31 with the Orchestrator's OK. Those edits weren't reviewed again. Author: claude-opus-5-5 / xhigh. Independent review: claude-fable-5-2 / high, four times: three "not yet" (3, then 2, then 2 blocking findings), then "ready after small fixes" at 550b3ce, and once more for the fixes: "ready for 64a6fde"; everything is applied. "Ready" there means fit to be shown to the owner with this status; Decision 1 itself is **not ready for a decision**. See "Review record" at the end. Issue ownback/Ryzentosh-GPU#16. Inputs: [RB-0006](../re/RB-0006-display-ground-truth.md) (Linux ground truth), [RB-0007](../re/RB-0007-display-path-25G241.md) (25G241 facts), [RB-0004a](../re/RB-0004a-metal-loading-chain.md), control-plane ADR-0004, ADR-0005, ADR-0006.
+Status: **proposed, 2026-12-01.** 2026-12-04: the owner's answers are recorded (VRR floor 48 Hz, HDMI HDR@240 off, test installation planned by the EFI Lead; firmware source still open), and the HDR/EDR paragraph of Decision 3 is updated after #31 with the Orchestrator's OK. Those edits weren't reviewed again. 2026-12-06: the dev bench (the test installation, without Vermilion) answered rung 0b, Q3, Q4 and Q6 and split Q7; see "State of the questions (2026-12-06)" after the Q table. Not reviewed again either. Author: claude-opus-5-5 / xhigh. Independent review: claude-fable-5-2 / high, four times: three "not yet" (3, then 2, then 2 blocking findings), then "ready after small fixes" at 550b3ce, and once more for the fixes: "ready for 64a6fde"; everything is applied. "Ready" there means fit to be shown to the owner with this status; Decision 1 itself is **not ready for a decision**. See "Review record" at the end. Issue ownback/Ryzentosh-GPU#16. Inputs: [RB-0006](../re/RB-0006-display-ground-truth.md) (Linux ground truth), [RB-0007](../re/RB-0007-display-path-25G241.md) (25G241 facts), [RB-0004a](../re/RB-0004a-metal-loading-chain.md), control-plane ADR-0004, ADR-0005, ADR-0006.
 
 **Nothing here is built or loaded yet.** Every kext build, load or boot below needs the Orchestrator, the EFI lock and an owner test boot.
 
@@ -77,6 +77,25 @@ A framebuffer for the RX 7900 XTX on 25G241, later also for the Raphael iGPU, th
 | Q6 | **A separate macOS installation for tests** (own volume group, so its auxiliary KC and approvals are not the known-good's) | Free space on the current disk (the hardware is fixed); installation method open | owner |
 | Q7 | Does an auxiliary-KC personality with a higher score beat IONDRV in the first pass on 25G241, and is the EFI gate property there when matching runs? | Test installation | owner boot |
 
+**State of the questions (2026-12-06), from the dev bench** (the test installation, macOS "Ryzentosh" on disk0s3, booted
+by the dev EFI without Vermilion; evidence in TEST-INSTALL-CHECKLIST §8 to §10 on main, raw output in the control plane's
+`logs-local/`):
+
+| # | State | What was seen [V unless marked] |
+|---|---|---|
+| Rung 0b | **passed** (T-0011) | IONDRV (`.Display_boot`, name personality, score 20000) drives the GPU on one mode, 2560×1440×32, equal to rung 1A's console; one WindowServer, software compositor; no EDID |
+| Q1 | open | not observable on the bench (it is about the known-good's Recovery) |
+| Q2 | unchanged | answered from Vermilion's notes [O] |
+| Q3 | **measured** | WindowServer starts 2.5 s before the system KC (IONDRV) can exist and opens the framebuffer 0.77 s after it is loaded (3.1 to 3.3 s after its first line; known-good 8.0 to 9.4 s); that it waits for one is [I] |
+| Q4 | **answered** (T-0013) | a saved aux KC copied back from inside the installation is accepted unchanged at the next boot. Installing our kext needs **approval**: `csr-active-config` 0x0A03 doesn't skip it (`kmutil load` rc 27 "not approved to load"); whether System Settings can approve an unsigned kext is open. kernelmanagerd refuses an aux KC holding an unapproved kext, deletes it and rebuilds it from approval history by itself |
+| Q5 | open | needs option (c)'s core |
+| Q6 | **done** | the bench is a separate installation with its own aux KC and approvals; same NVRAM, SIP and GPU |
+| Q7 | **split** | **Q7a** (is a `DeviceProperties` gate on the nub at matching) by OpenCore injection: the next Identify code PR reports it, one "rung 1C" boot answers it (approved in principle). **Q7b** (does an aux personality beat IONDRV by score) needs an approved aux kext: parked until the approval question is the owner's decision |
+
+**What this changes for the options:** (b) and (c) both put code into the aux KC, so both need one approval of our kext
+(a real Mac needs the same for a third-party kext, which is signed there). Without it neither can be tested end to end.
+Rung 1 (injection only) is unaffected: rungs 1A and 1B passed.
+
 **Lead's leaning (not a recommendation):** no option is ready. (b) is the smaller design and, if Q7 says yes, needs neither the EFI core nor the hand-back. (c) is the fallback. Both put our kext into the same collection as the known-good's, so neither closes the open hole, and nothing that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` runs on the installation the known-good boots from. Q6 comes first.
 
 ### In plain words (for the owner)
@@ -121,7 +140,7 @@ Follow the **responsibilities** of Apple's AMD stack (RB-0007 §2), with our own
 
 WindowServer picks its compositor once per launch after `IOKitWaitQuiet` (60 s then 240 s, RB-0004a). Our framebuffer must exist and have a current mode **before** the first WindowServer wait ends. Firmware loading must not block matching: do it asynchronously after the framebuffer is registered, with the GOP mode as the current mode until then. No boot script, no WindowServer restart (that is the defect `phxboot`). T-0002 checks the software compositor; T-0003 checks the one-launch rule.
 
-Evidence so far: the auxiliary KC is loaded 4.9 to 5.8 s after the kernel starts (six boots), and the first WindowServer opened a framebuffer that appeared about 7 s later [V for the order; that it waited is I] (Decision 1). Whether a framebuffer that arrives then always beats the wait is not proven.
+Evidence so far: the auxiliary KC is loaded 4.9 to 5.8 s after the kernel starts (six boots), and the first WindowServer opened a framebuffer that appeared about 7 s later [V for the order; that it waited is I] (Decision 1). Whether a framebuffer that arrives then always beats the wait is not proven. **From the dev bench (2026-12-06, three boots):** kernelmanagerd loads the system KC (IONDRV) and the aux KC together, after its aux activation, 4.4 to 5.4 s after boot; when it first had to rebuild the aux KC, both came at 6.1 s and WindowServer waited 4.7 s instead of 3.1 s for its framebuffer. So a slow or failed aux activation delays every framebuffer, IONDRV's included; a framebuffer from the aux KC can't be earlier than IONDRV's [I].
 
 ## Decision 6: coexistence with the live Vermilion stack (test boots only)
 
