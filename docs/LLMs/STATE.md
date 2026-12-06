@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-06 ~22:50 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-06 ~23:00 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research, host code, and rung 1A's read-only identify kext (loaded once, 2026-12-04). No driver yet; ADR-0001 Decision 1 waits for the owner.
@@ -77,11 +77,12 @@ Read-only RE done 2026-12-04; write-up in INTERFACES "HDR metadata from macOS". 
 - Nothing delegated.
 
 ## Next step (exact)
-1. **Q4 (in progress, stopped; the Orchestrator decides the next step):** `kext save-stock` saved the aux KC file (`119bfd4b…`) but not the two SIP-restricted folders (`com.apple.rootless` xattr; helper fix by the Orchestrator). `kext install`: `kmutil load` rc 27 "not approved to load", so **`csr-active-config` 0x0A03 doesn't bypass kernelmanagerd's approval on 25G241**. An alert appeared on the console session; **someone at the bench approved it in System Settings**, and kernelmanagerd rebuilt the aux KC **with** our unsigned kext (`66f6c461…`). So an unsigned kext can be approved through the normal UI, as on a real Mac (ADR-0001 Decision 1 finding). `kext remove` then deleted the bundle, but `kmutil rebuild` needs approval again (60 s prompt, rc 250), so the KC still holds our kext. Don't run `kext restore-stock` until the Orchestrator says the helper is fixed. Evidence: `logs-local/q4/`.
-2. The Q7 probe as its own reviewed PR (TEST-INSTALL-CHECKLIST §6 item 7); the T-0002 30-minute use on IONDRV (item 10).
-3. Next Identify code PR: #39's mask (`& ~3`), and `IOLog` next to `os_log` for bring-up evidence (Orchestrator agrees; `os_log` from the injected kext wasn't found in 1A or 1B).
-4. ADR-0001 (#19): Decision 1 still open; update its Q table from TEST-INSTALL-CHECKLIST §8 and rung 1B when #19 is next touched.
-5. Rules (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR; no image bytes, table checksums or unit identity (a VBIOS build name is fine); `.private` needs a new OK; each candidate boot is the Orchestrator's decision.
+1. **Q4 done (T-0013, TEST-INSTALL-CHECKLIST §9):** copy-back of the saved aux KC accepted unchanged; installs need approval (0x0A03 doesn't skip it; whether the UI can approve an unsigned kext is open); kernelmanagerd heals an aux KC with an unapproved kext from history; **the system KC (IONDRV) waits for the aux activation** (Decision 5). The bench is back at stock (`119bfd4b…`); kernelmanagerd's history still names `com.ryzentosh.gpu`.
+2. **Q7 replanned (§10):** Q7a (gate property at matching) by injection, with the next Identify code PR (#39's mask, `IOLog`, a `GateProperty` entry) and a rung 1C boot; Q7b (aux personality vs IONDRV by score) waits for the approval question.
+3. The T-0002 30-minute use on IONDRV (TEST-INSTALL-CHECKLIST §6 item 10).
+4. Next Identify code PR: #39's mask (`& ~3`), `IOLog` next to `os_log` (Orchestrator agrees), and the `GateProperty` entry for Q7a.
+5. ADR-0001 (#19): Decision 1 still open; update its Q table from TEST-INSTALL-CHECKLIST §8 to §10 (rung 0b, Q3, Q4, Q6, Q7 split, the approval finding, Decision 5 timing) when #19 is next touched.
+6. Rules (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR; no image bytes, table checksums or unit identity (a VBIOS build name is fine); `.private` needs a new OK; each candidate boot is the Orchestrator's decision; post a heads-up before `kext` subcommands that call `kmutil` (on-screen alerts) or anything heavy on the bench (shared with the WIRELESS Lead).
 
 ## Blockers
 - Anything that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` waits for Decision 1 and Q6. The known-good is a "squat boot" and its picture depends on the auxiliary KC (RB-0007 §6). Its daemon also runs in candidate boots on that installation and its pre-start hook looks for staged files on every EFI partition (ADR Decision 6); today's candidates keep VermilionBoot and nothing is staged (Orchestrator, read-only check 2026-12-01).

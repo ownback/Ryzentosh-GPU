@@ -339,3 +339,55 @@ the daily's volumes unmounted; NVRAM `phxfb-squat` untouched. **Pass.**
 **For §6:** item 2 (rung 0b) **done**; item 9 has its first measurement (Q3 above); item 10's baselines exist (one
 WindowServer, software compositor; the 30-minute T-0002 use hasn't been done); item 11 confirmed (no EDID under IONDRV).
 
+## 9. Q4 on the dev bench (2026-12-06): a saved aux KC can be put back; installs need approval
+
+Run by the Lead over ssh with `ryzentosh-priv`'s `kext` subcommands (control plane; v2, then the fixed helper of
+ownback/Ryzentosh#7, sha256 `d9494880…`); the reboots were the Orchestrator's. Raw output in the control plane's
+`logs-local/q4/` (00 to 07), not in git. The kext was rung 1A/1B's identify binary (60595c0, tree hash `eca38768…`,
+unsigned), whose `probe` returns NULL without `-rgpuidentify`. The dev EFI injected nothing during the test.
+
+| Step | What | Seen [V] |
+|---|---|---|
+| 0 | Baseline | aux KC `119bfd4b…` (917,504 bytes), fileset entries HighPointIOP and HighPointRR (AppleMobileDevice is codeless); KextPolicy `a209ba85…`; 24 kernelmanagerd error lines in the boot |
+| 1 | `kext save-stock` | the KC file saved and equal to the manifest. **`KernelExtensionManagement` and `StagedExtensions` failed to copy** ("Operation not permitted"): both carry SIP's `restricted` flag and the xattr `com.apple.rootless`, which `ditto` may not set on a copy even with filesystem protection off [I: needs Apple's entitlement]. The helper still returned 0; fixed in ownback/Ryzentosh#7 (those folders are recorded, not copied; any copy error fails the step) |
+| 2 | `kext install` | the bundle placed in `/Library/Extensions` (root:wheel); **`kmutil load` rc 27: "Extension with identifiers com.ryzentosh.gpu not approved to load. Please approve using System Settings."** KC unchanged, nothing staged, KextPolicy unchanged. **`csr-active-config` 0x0A03 (with 0x200) doesn't bypass kernelmanagerd's approval.** Also logged: "Img4 error: format neither im4p nor img4", EPERM on kernelmanagerd's temp folder. An alert appeared on the console session (auto-login); someone clicked it 42 s later and System Settings opened; **11 s after that kernelmanagerd rewrote the KC (`66f6c461…`) with our kext in it**, unapproved (step 4) |
+| — | `kext remove` (the Orchestrator chose a clean state first) | bundle deleted; `kmutil rebuild` listed "[-] com.ryzentosh.gpu", then "Requesting user approval (times out in 60 seconds)", nobody answered, rc 250; the KC kept our kext |
+| 3–4 | reboot (Orchestrator), evidence | kernelmanagerd: "Validate approval for /Library/Extensions/RyzentoshGPU.kext in auxKC: **not approved**" → "auxiliary kext collection did not load: Kexts in auxKC not all approved" → "Attempting to clean up and build from approvals" → removed the KC → rebuilt "from history" (`disallowAuth, rebuild, constructingFromHistory`) → loaded `14a249f0…` with only the two HighPoint kexts: **content equal to stock, not byte-equal**. Our kext never loaded (no ioreg object, no log line). **The system KC was loaded only after that, 6.1 s after boot** (rung 0b: 5.4 s); WindowServer's `GPU: FB` came 4.7 s after "Server is starting up" (rung 0b: 3.1 s) |
+| 5 | `kext restore-stock` (fixed helper) | rc 0; the saved file copied back over the KC (data only, the `restricted` flag kept); KC `119bfd4b…`; the previous state kept in a pre-restore folder; no `kmutil` call, so no alert |
+| 6–7 | reboot (Orchestrator), evidence | **KC still `119bfd4b…` after boot**, loaded as is ("Filtering 0 kexts for approval", no "did not load", no rebuild); system and aux KC at 4.4 s; `GPU: FB` 3.0 s after "Server is starting up"; `com.ryzentosh.gpu` gone from `/Library/Extensions`, the KC and the loaded list; **kernelmanagerd's history still names it** ("Couldn't load bundle … from history", twice per boot, harmless). The three "invalid … kext in the restricted lookup table" errors and the count of 24 are the baseline's. Desktop as in rung 0b throughout |
+
+**Q4's answer:**
+1. **A saved aux KC can be put back by copying the file** from inside the installation, as root, and kernelmanagerd
+   accepts it unchanged at the next boot. Only the KC file is needed; its manager's folders aren't restored.
+2. **kernelmanagerd heals an aux KC that holds an unapproved kext by itself:** it refuses the whole collection, deletes it
+   and rebuilds from approval history (same content, different bytes), in the same boot.
+3. **Installing a kext needs approval**, also with `csr-active-config` 0x0A03. Whether System Settings can approve an
+   unsigned kext is **open**: the alert of step 2 was clicked, but the boot says "not approved" (what was clicked isn't
+   known). A real Mac needs the same approval for a third-party kext; there, the kext is signed with a Developer ID.
+
+**For Decision 5:** kernelmanagerd loads the system KC (IONDRV) and the aux KC together, after its aux activation [V,
+three boots]. A slow aux activation (here a rebuild) delays the system KC and so every framebuffer; WindowServer waits
+correspondingly. A framebuffer from the aux KC can't be earlier than IONDRV's [I].
+
+**Bench facts found on the way:** every restart through the helper leaves a `shutdown_stall_…` report (four of four,
+with and without our kext; unread, needs root). When an agent runs `kext` subcommands that call `kmutil`, alerts can
+appear on the console session.
+
+## 10. Q7, replanned after Q4 (2026-12-06)
+
+Q7 asked two things; Q4 splits them.
+
+- **Q7a: is an EFI gate property on the GPU nub when matching runs?** Answerable with OpenCore injection, no aux KC:
+  the identify kext's next code PR (with #39's mask and `IOLog`) adds a `GateProperty` entry to its dictionary: whether a
+  named property from `DeviceProperties` is on the nub at `probe` and at `start`. Candidate "rung 1C": that kext on the
+  dev EFI plus one `DeviceProperties/Add` entry for the GPU's path (from `acpi-path` `_SB/PCI0@0/GPP0@10001/SWUS@0/SWDS@0/VGA@0`,
+  to be checked against OpenCore's log or gfxutil) and ` -rgpuidentify`. It answers option (c)'s gate, and option (b)'s
+  `IOPropertyMatch` gate in the boot-KC pass. Whether the property is still there at the system/aux pass follows [I] (the
+  pass is later and nothing removes device properties).
+- **Q7b: does an aux-KC personality with a higher score beat IONDRV in the first pass?** Needs an approved aux kext, so it
+  waits for the approval question (an owner-assisted approval of an unsigned or ad-hoc-signed kext, or a Developer ID).
+  What Q4 adds: the system and aux KC are loaded together, so their personalities reach IOKit in the same pass [V for the
+  load order; that they share one `addDrivers` call is from the xnu source, ADR-0001].
+- The probe kext of §6 item 7 is therefore not built now. §6 item 5 (how kexts reach the aux KC) is answered by the
+  helper's `kext` subcommands, with the approval as the open condition; item 6 (Q4) is done.
+
