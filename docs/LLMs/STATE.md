@@ -77,8 +77,8 @@ Read-only RE done 2026-12-04; write-up in INTERFACES "HDR metadata from macOS". 
 - Nothing delegated.
 
 ## Next step (exact)
-1. **Q4 done (T-0013, TEST-INSTALL-CHECKLIST §9):** copy-back of the saved aux KC accepted unchanged; installs need approval (0x0A03 doesn't skip it; whether the UI can approve an unsigned kext is open); kernelmanagerd heals an aux KC with an unapproved kext from history; **the system KC (IONDRV) waits for the aux activation** (Decision 5). The bench is back at stock (`119bfd4b…`); kernelmanagerd's history still names `com.ryzentosh.gpu`.
-2. **Q7 replanned (§10):** Q7a (gate property at matching) by injection, with the next Identify code PR (#39's mask, `IOLog`, a `GateProperty` entry) and a rung 1C boot; Q7b (aux personality vs IONDRV by score) waits for the approval question.
+1. **Q4 done (T-0013, TEST-INSTALL-CHECKLIST §9):** copy-back of the saved aux KC accepted unchanged; installs need approval (0x0A03 doesn't skip it; whether the UI can approve an unsigned kext is open); kernelmanagerd refuses an aux KC holding an unapproved kext and rebuilds it from history (seen after the bundle was removed; with the bundle present it is open); **the system KC (IONDRV) waits for the aux activation**: a rebuild added about 1.65 s to it, and the system KC and `GPU: FB` moved by the same amount (Decision 5). The bench is back at stock (`119bfd4b…`); kernelmanagerd's history still names `com.ryzentosh.gpu`.
+2. **Q7 replanned (§10):** Q7a (gate property at matching) by injection, with the next Identify code PR (#39's mask, `IOLog`, a `GateProperty` entry, a gated second personality, a positive control after login) and rung 1C boots; Q7b (aux personality vs IONDRV by score) waits for the approval question.
 3. The T-0002 30-minute use on IONDRV (TEST-INSTALL-CHECKLIST §6 item 10).
 4. Next Identify code PR: #39's mask (`& ~3`), `IOLog` next to `os_log` (Orchestrator agrees), and the `GateProperty` entry for Q7a.
 5. ADR-0001 (#19): Decision 1 still open; update its Q table from TEST-INSTALL-CHECKLIST §8 to §10 (rung 0b, Q3, Q4, Q6, Q7 split, the approval finding, Decision 5 timing) when #19 is next touched.
