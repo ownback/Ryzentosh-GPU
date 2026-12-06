@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-06 ~22:35 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-06 ~22:50 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research, host code, and rung 1A's read-only identify kext (loaded once, 2026-12-04). No driver yet; ADR-0001 Decision 1 waits for the owner.
@@ -26,7 +26,7 @@ Dell; nothing private goes into the bench's clones. Each candidate boot is the O
 | Item | Where | State |
 |---|---|---|
 | **Rung 0b (T-0011)** | TEST-INSTALL-CHECKLIST §8 | **passed** (boot 2026-12-06 21:05:44): IONDRV `.Display_boot` by name, score 20000, one mode 2560×1440×32 = rung 1A's console, one WindowServer, software compositor, no EDID. Q3: WindowServer starts 2.5 s before the system KC and opens the framebuffer 0.77 s after it. Q4 baseline: the aux KC already holds HighPoint IOP/RR and AppleMobileDevice. Q6 pass. Also: `AMDSupport` on the GPU in its own category; AGDC loaded, AGDP not; no accelerator, no Metal; iGPU off in the BIOS; Gen4 x16. GOP mode list not readable from macOS. Raw output: control plane `logs-local/test-install/20261206-215554/` |
-| **Rung 1B (T-0012)** | RUNG1-CANDIDATE "Rung 1B result" | **passed** (boot 2026-12-06 21:24:49Z, Ryzentosh-EFI PR #26 staged by the Orchestrator): P1 (software side) to P6, read order proven. **#39 answered:** bit 0 of the console base comes from the booter/kernel. **No `os_log` line** from the injected kext arrives (log and kernel buffer). One shutdown-stall report from the previous boot's shutdown, unread (root). Evidence: control plane `logs-local/rung1b/` (with the evidence script and checker under `tools/`). Rollback of the dev EFI to d079c0c: the Orchestrator, after the verdict (not yet confirmed here) |
+| **Rung 1B (T-0012)** | RUNG1-CANDIDATE "Rung 1B result" | **passed, P1 with one deviation** (boot 2026-12-06 21:24:49Z, Ryzentosh-EFI PR #26 staged by the Orchestrator): P1 (software side) to P6; our object read the console before IONDRV. **#39 answered:** the console base's bit 0 is set before the graphics stack loads. **No `os_log` line** from the injected kext was found (1A and 1B). Every helper restart leaves a shutdown-stall report (deviation accepted by the Orchestrator). Evidence: control plane `logs-local/rung1b/`. Dev EFI rolled back to d079c0c [V, Orchestrator] |
 
 ## ADR-0001 rung 1 (second GPU Lead, 2026-12-04, claude-opus-5-5)
 Brief from the Root Orchestrator (thread a7693a13…): get rung 1 ready for a candidate boot; build and host checks only,
@@ -77,9 +77,9 @@ Read-only RE done 2026-12-04; write-up in INTERFACES "HDR metadata from macOS". 
 - Nothing delegated.
 
 ## Next step (exact)
-1. Q4 restore test on the bench, once `ryzentosh-priv` has the `kext` subcommands (spec sent to the Orchestrator 2026-12-06: fixed stage `/Users/Shared/ryzentosh-kexts/stage/`, allowed `com.ryzentosh.gpu` and later `com.ryzentosh.gpu.q7probe`, status / save-stock / install with a hash / remove / restore-stock). Order: save-stock, install the identify kext (gate absent), reboot, status, restore-stock, reboot, status. Never while the dev EFI injects the same bundle.
+1. **Q4 (in progress, stopped; the Orchestrator decides the next step):** `kext save-stock` saved the aux KC file (`119bfd4b…`) but not the two SIP-restricted folders (`com.apple.rootless` xattr; helper fix by the Orchestrator). `kext install`: `kmutil load` rc 27 "not approved to load", so **`csr-active-config` 0x0A03 doesn't bypass kernelmanagerd's approval on 25G241**. An alert appeared on the console session; **someone at the bench approved it in System Settings**, and kernelmanagerd rebuilt the aux KC **with** our unsigned kext (`66f6c461…`). So an unsigned kext can be approved through the normal UI, as on a real Mac (ADR-0001 Decision 1 finding). `kext remove` then deleted the bundle, but `kmutil rebuild` needs approval again (60 s prompt, rc 250), so the KC still holds our kext. Don't run `kext restore-stock` until the Orchestrator says the helper is fixed. Evidence: `logs-local/q4/`.
 2. The Q7 probe as its own reviewed PR (TEST-INSTALL-CHECKLIST §6 item 7); the T-0002 30-minute use on IONDRV (item 10).
-3. Next Identify code PR: #39's mask (`& ~3`), and decide `IOLog` next to `os_log` (rung 1B: `os_log` from an injected kext never arrives).
+3. Next Identify code PR: #39's mask (`& ~3`), and `IOLog` next to `os_log` for bring-up evidence (Orchestrator agrees; `os_log` from the injected kext wasn't found in 1A or 1B).
 4. ADR-0001 (#19): Decision 1 still open; update its Q table from TEST-INSTALL-CHECKLIST §8 and rung 1B when #19 is next touched.
 5. Rules (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR; no image bytes, table checksums or unit identity (a VBIOS build name is fine); `.private` needs a new OK; each candidate boot is the Orchestrator's decision.
 

@@ -237,34 +237,46 @@ TESTPLAN T-0012.
 **Afterwards:** the dev EFI goes back to d079c0c, so the bench is rung 0b's baseline again, unless the Orchestrator wants
 to keep the kext, gated, for the Q4 test (TEST-INSTALL-CHECKLIST §6 item 6).
 
-## Rung 1B result (boot of 2026-12-06 22:24:49 CET, 21:24:49Z): passed
+## Rung 1B result (boot of 2026-12-06 22:24:49 CET, 21:24:49Z): passed, P1 with one deviation
 
 Staged by the Orchestrator under the EFI lock as Ryzentosh-EFI PR #26 (head 733c800; live tree 763f63cb… → 9512cfd0…,
 equal to the EFI Lead's dry run; `EFI/OC.prev` = 763f63cb…, i.e. d079c0c), restarted through `ryzentosh-priv` at
 21:23:57Z, ssh back at 21:25:11Z. The Lead ran the evidence script over ssh at 21:25:35Z, 46 s after boot (read-only;
-output in the control plane's `logs-local/rung1b/boot-20261206-212449Z/`, not in git) and judged P1–P6 with a checker
-that, on the boot before (no kext), had failed exactly P2–P6 and P1's gate.
+output in the control plane's `logs-local/rung1b/boot-20261206-212449Z/`, not in git) and ran the checker: P2–P6 pass,
+**P1 fails on the one file in `DiagnosticReports`**; the Lead judges P1 as passed with a deviation (see the row), and the
+Orchestrator accepted it ("isn't a 1B finding", 2026-12-06). On the boot before (no kext) the checker had failed P2–P6
+and P1's gate. The checker tests P1, P2 and P6 and only the presence of P3–P5's data; the values of P3–P5 were compared
+by hand with 1A's row. It doesn't separate the two `VGA@0` nubs for P6 or test `!registered` for P2; both were read by
+hand.
 
 | | Criterion | Seen [V] | |
 |---|---|---|---|
-| P1 | no panic; rung 0b's desktop; IONDRV unchanged | `kern.bootargs` ends in `-rgpuidentify`; one kernel banner; no panic report. One WindowServer (one PID): "Server is starting up" 22:24:52.579, `GPU: FB: 1 of 1 opened` 55.768, `Software compositor activated.` 57.081 (3.2 s, rung 0b 3.1 s). `.Display_boot` holds `IOFramebuffer`, `IONameMatched` `display`, score 20000. **Deviation from the criterion's wording:** `/Library/Logs/DiagnosticReports` holds one `shutdown_stall_…` report written at 22:24:02, 47 s *before* this boot started, i.e. by the shutdown of the previous boot (d079c0c, no kext); a spindump binary, not read (needs root). The owner's picture isn't confirmed: P1 covers the software side | pass (software side) |
-| P2 | object, read order | `RyzentoshGPUIdentify` under `VGA@0` (3:0:0), `!registered`, `IOMatchedAtBoot`, `Gate` `-rgpuidentify`, `Status` `ok`; **registry entry ID 0x1000003ab, below `.Display_boot`'s 0x100000578**: our `start` read the console before IONDRV attached | pass |
+| P1 | no panic; rung 0b's desktop; IONDRV unchanged | `kern.bootargs` ends in `-rgpuidentify`; the boot was up and answering 46 s after `kern.boottime`; no panic report. One WindowServer (one PID): "Server is starting up" 22:24:52.579, `GPU: FB: 1 of 1 opened` 55.768, `Software compositor activated.` 57.081 (3.2 s from "Server is starting up"; rung 0b 3.1 s by the same measure). `.Display_boot` holds `IOFramebuffer`, `IONameMatched` `display`, score 20000. **Deviation from the criterion's wording:** `/Library/Logs/DiagnosticReports` holds one `shutdown_stall_…` report named 22:24:02 (mtime 22:24), 47 s before `kern.boottime`, i.e. from the shutdown of the previous boot (d079c0c, no kext); the folder was still empty at the no-kext control at 22:12. A spindump binary, not read (needs root). The restart that ended this boot wrote a second one (22:27:02), so every helper restart on the bench leaves one, with or without our kext. The owner's picture isn't confirmed: P1 covers the software side | pass with a deviation (software side) |
+| P2 | object, read order | `RyzentoshGPUIdentify` under `VGA@0` (3:0:0), `!registered`, `IOMatchedAtBoot`, `Gate` `-rgpuidentify`, `Status` `ok`; **registry entry ID 0x1000003ab, below `.Display_boot`'s 0x100000578** (and `AMDSupport`'s 0x100000577; the nub is 0x1000002f3): our object was created in an earlier pass, so its `start` read the console before IONDRV existed [I from the IDs] | pass |
 | P3 | PCI identity and five BARs | 3:0.0, 1002:744c, revision 0xc8, subsystem 1eae:7901, class 0x030000; BARs 0x10 0xC80000000/1 GiB prefetchable, 0x18 0xCC0000000/256 MiB prefetchable, 0x20 I/O 0x1000/0x100, 0x24 0xDFB00000/1 MiB, 0x30 0xDFC00000/128 KiB: equal to 1A | pass |
 | P4 | console | 2560×1440, depth 32, row bytes 10240, 14,745,600 bytes, `Display` 1, in BAR 0x10; **`Base` 0xC80000001, `Offset` 1**, as in 1A | pass |
 | P5 | VFCT and VBIOS | `VFCT` ok, table 57,988 bytes, image 57,856 (as 1A); checksum ok, IDs match, display table revision 5, 21 GPIO entries; dispclk 625,000, DCE ref 100,000, I2C ref 50,000 kHz (memory 1,125,000, engine 0); paths DP 1 A ddc 3 hpd 4 13500, DP 2 E 4/5 13500, DP 3 B 2/3 13500, HDMI 4 D 0/1 12000 = RB-0008 | pass |
 | P6 | children of the GPU nub | exactly `AMDSupport`, `.Display_boot`, `RyzentoshGPUIdentify` | pass |
-| log | recorded | **no line** from `com.ryzentosh.gpu`: not in the unified log (also searched by message text), not in the kernel buffer (`ryzentosh-priv dmesg`, 0 hits) | recorded |
+| log | recorded | **no line found**: by subsystem `com.ryzentosh.gpu` at 46 s [kept]; afterwards, over the whole boot's window, by message text, sender image and subsystem [kept in `logs-local/rung1b/followup-20261206.txt`]; in the kernel buffer (`ryzentosh-priv dmesg`, 0 hits) [not kept; whether the buffer still reached back to boot-KC matching wasn't checked] | recorded |
 
 **What it establishes:**
 - **#39 answered:** bit 0 of the console base is set without any Vermilion kext, and it was read before IONDRV took the
-  console (P2). So the booter or the kernel sets it, as the kernel's own `& ~3` mask suggests; the fix in our code (strip
-  the low two bits before placing the console) stays as planned for the next Identify code PR.
-- **`os_log` from an OpenCore-injected kext doesn't arrive**, not even on a clean system, while the same calls exist in the
-  binary and the ioreg dictionary is complete. Our identify kext uses only `os_log`, no `IOLog`. Later rungs keep the
-  ioreg dictionary as primary evidence; whether to add `IOLog` (which lands in the kernel buffer) is a decision for the
-  next code PR [cause: I, not investigated].
+  console (P2). So it is set before the graphics stack loads, by OpenCore, boot.efi or the kernel (the other injected
+  kexts of the boot-KC pass weren't examined), as the kernel's own `& ~3` mask suggests; the fix in our code (strip the low
+  two bits before placing the console) stays as planned for the next Identify code PR.
+- **No `os_log` line from our injected kext was found** in 1A or 1B, although the calls are default-level `os_log` on
+  the executed path (`RyzentoshGPUIdentify.cpp` at 60595c0, with `os_log_create("com.ryzentosh.gpu", "identify")`) and
+  the ioreg dictionary is complete. Whether the entries are missing or stored but not decodable (the kext is in no
+  on-disk collection) isn't investigated. Our identify kext uses only `os_log`, no `IOLog`. Later rungs keep the ioreg
+  dictionary as primary evidence; the next Identify code PR adds `IOLog` for bring-up evidence (Orchestrator agrees),
+  which `ryzentosh-priv dmesg` can read.
 - The identify kext coexists with IONDRV and AMDSupport in its own category, and the GOP scanout, PCI identity and the
-  VBIOS read are the same with and without the Vermilion stack.
+  VBIOS read are the same with and without the Vermilion stack. One user-space difference: `system_profiler
+  SPDisplaysDataType` names our object at the end of the display's path, where rung 0b had `AMDSupport`; everything
+  else in its output is equal [V]. Why it picks that child is [I].
+- For later criteria: "no panic" should read "no report newer than `kern.boottime`, no `*.panic`", since helper restarts
+  leave shutdown-stall reports.
 
-**Afterwards:** the Orchestrator rolls the dev EFI back to d079c0c (live tree 763f63cb…).
+**Afterwards [V, Orchestrator]:** rolled back with `efi-stage --rollback --apply` to d079c0c (live tree 763f63cb…; 1B kept as
+`EFI/OC.bad`, 9512cfd0…), restart at 21:26:57Z, boot-args without `-rgpuidentify`. EFI lock released.
 
