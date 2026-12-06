@@ -171,7 +171,7 @@ above; the ioreg dictionary carried the result.
   means physical; KDK `initialize_screen`, `PE_current_console`). Whether VermilionBoot or the booter set bit 0 in this
   boot is [I]; a run without VermilionBoot would show it. The fix in our code is #39.
 
-## Rung 1B on the dev bench (proposal, 2026-12-06)
+## Rung 1B on the dev bench (proposal, 2026-12-06; approved and booted, result below)
 
 Variant B of RB-0009: the same kext **without** the Vermilion stack, on the dev bench (TEST-INSTALL-CHECKLIST §8: rung
 0b passed there, IONDRV drives the GPU, no Vermilion, no phxboot daemon). Written by the GPU Lead for the Root
@@ -236,4 +236,35 @@ TESTPLAN T-0012.
 
 **Afterwards:** the dev EFI goes back to d079c0c, so the bench is rung 0b's baseline again, unless the Orchestrator wants
 to keep the kext, gated, for the Q4 test (TEST-INSTALL-CHECKLIST §6 item 6).
+
+## Rung 1B result (boot of 2026-12-06 22:24:49 CET, 21:24:49Z): passed
+
+Staged by the Orchestrator under the EFI lock as Ryzentosh-EFI PR #26 (head 733c800; live tree 763f63cb… → 9512cfd0…,
+equal to the EFI Lead's dry run; `EFI/OC.prev` = 763f63cb…, i.e. d079c0c), restarted through `ryzentosh-priv` at
+21:23:57Z, ssh back at 21:25:11Z. The Lead ran the evidence script over ssh at 21:25:35Z, 46 s after boot (read-only;
+output in the control plane's `logs-local/rung1b/boot-20261206-212449Z/`, not in git) and judged P1–P6 with a checker
+that, on the boot before (no kext), had failed exactly P2–P6 and P1's gate.
+
+| | Criterion | Seen [V] | |
+|---|---|---|---|
+| P1 | no panic; rung 0b's desktop; IONDRV unchanged | `kern.bootargs` ends in `-rgpuidentify`; one kernel banner; no panic report. One WindowServer (one PID): "Server is starting up" 22:24:52.579, `GPU: FB: 1 of 1 opened` 55.768, `Software compositor activated.` 57.081 (3.2 s, rung 0b 3.1 s). `.Display_boot` holds `IOFramebuffer`, `IONameMatched` `display`, score 20000. **Deviation from the criterion's wording:** `/Library/Logs/DiagnosticReports` holds one `shutdown_stall_…` report written at 22:24:02, 47 s *before* this boot started, i.e. by the shutdown of the previous boot (d079c0c, no kext); a spindump binary, not read (needs root). The owner's picture isn't confirmed: P1 covers the software side | pass (software side) |
+| P2 | object, read order | `RyzentoshGPUIdentify` under `VGA@0` (3:0:0), `!registered`, `IOMatchedAtBoot`, `Gate` `-rgpuidentify`, `Status` `ok`; **registry entry ID 0x1000003ab, below `.Display_boot`'s 0x100000578**: our `start` read the console before IONDRV attached | pass |
+| P3 | PCI identity and five BARs | 3:0.0, 1002:744c, revision 0xc8, subsystem 1eae:7901, class 0x030000; BARs 0x10 0xC80000000/1 GiB prefetchable, 0x18 0xCC0000000/256 MiB prefetchable, 0x20 I/O 0x1000/0x100, 0x24 0xDFB00000/1 MiB, 0x30 0xDFC00000/128 KiB: equal to 1A | pass |
+| P4 | console | 2560×1440, depth 32, row bytes 10240, 14,745,600 bytes, `Display` 1, in BAR 0x10; **`Base` 0xC80000001, `Offset` 1**, as in 1A | pass |
+| P5 | VFCT and VBIOS | `VFCT` ok, table 57,988 bytes, image 57,856 (as 1A); checksum ok, IDs match, display table revision 5, 21 GPIO entries; dispclk 625,000, DCE ref 100,000, I2C ref 50,000 kHz (memory 1,125,000, engine 0); paths DP 1 A ddc 3 hpd 4 13500, DP 2 E 4/5 13500, DP 3 B 2/3 13500, HDMI 4 D 0/1 12000 = RB-0008 | pass |
+| P6 | children of the GPU nub | exactly `AMDSupport`, `.Display_boot`, `RyzentoshGPUIdentify` | pass |
+| log | recorded | **no line** from `com.ryzentosh.gpu`: not in the unified log (also searched by message text), not in the kernel buffer (`ryzentosh-priv dmesg`, 0 hits) | recorded |
+
+**What it establishes:**
+- **#39 answered:** bit 0 of the console base is set without any Vermilion kext, and it was read before IONDRV took the
+  console (P2). So the booter or the kernel sets it, as the kernel's own `& ~3` mask suggests; the fix in our code (strip
+  the low two bits before placing the console) stays as planned for the next Identify code PR.
+- **`os_log` from an OpenCore-injected kext doesn't arrive**, not even on a clean system, while the same calls exist in the
+  binary and the ioreg dictionary is complete. Our identify kext uses only `os_log`, no `IOLog`. Later rungs keep the
+  ioreg dictionary as primary evidence; whether to add `IOLog` (which lands in the kernel buffer) is a decision for the
+  next code PR [cause: I, not investigated].
+- The identify kext coexists with IONDRV and AMDSupport in its own category, and the GOP scanout, PCI identity and the
+  VBIOS read are the same with and without the Vermilion stack.
+
+**Afterwards:** the Orchestrator rolls the dev EFI back to d079c0c (live tree 763f63cb…).
 

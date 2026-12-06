@@ -1,6 +1,6 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-06 ~23:15 by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+Updated: 2026-12-06 ~22:35 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
 ## Now
 Research, host code, and rung 1A's read-only identify kext (loaded once, 2026-12-04). No driver yet; ADR-0001 Decision 1 waits for the owner.
@@ -26,7 +26,7 @@ Dell; nothing private goes into the bench's clones. Each candidate boot is the O
 | Item | Where | State |
 |---|---|---|
 | **Rung 0b (T-0011)** | TEST-INSTALL-CHECKLIST §8 | **passed** (boot 2026-12-06 21:05:44): IONDRV `.Display_boot` by name, score 20000, one mode 2560×1440×32 = rung 1A's console, one WindowServer, software compositor, no EDID. Q3: WindowServer starts 2.5 s before the system KC and opens the framebuffer 0.77 s after it. Q4 baseline: the aux KC already holds HighPoint IOP/RR and AppleMobileDevice. Q6 pass. Also: `AMDSupport` on the GPU in its own category; AGDC loaded, AGDP not; no accelerator, no Metal; iGPU off in the BIOS; Gen4 x16. GOP mode list not readable from macOS. Raw output: control plane `logs-local/test-install/20261206-215554/` |
-| **Rung 1B candidate (T-0012)** | RUNG1-CANDIDATE "Rung 1B on the dev bench" | **approved by the Orchestrator** (2026-12-06): the 60595c0 binary of 1A (rebuilt on the bench: same hashes) on the dev EFI (index 13, ` -rgpuidentify`); P2 now proves that we read the console before IONDRV. Fable: "ready after small fixes", applied. Next: the spec to the Orchestrator, the EFI Lead makes the candidate PR, the boot waits for the USB stick at the bench and the owner |
+| **Rung 1B (T-0012)** | RUNG1-CANDIDATE "Rung 1B result" | **passed** (boot 2026-12-06 21:24:49Z, Ryzentosh-EFI PR #26 staged by the Orchestrator): P1 (software side) to P6, read order proven. **#39 answered:** bit 0 of the console base comes from the booter/kernel. **No `os_log` line** from the injected kext arrives (log and kernel buffer). One shutdown-stall report from the previous boot's shutdown, unread (root). Evidence: control plane `logs-local/rung1b/` (with the evidence script and checker under `tools/`). Rollback of the dev EFI to d079c0c: the Orchestrator, after the verdict (not yet confirmed here) |
 
 ## ADR-0001 rung 1 (second GPU Lead, 2026-12-04, claude-opus-5-5)
 Brief from the Root Orchestrator (thread a7693a13…): get rung 1 ready for a candidate boot; build and host checks only,
@@ -77,10 +77,11 @@ Read-only RE done 2026-12-04; write-up in INTERFACES "HDR metadata from macOS". 
 - Nothing delegated.
 
 ## Next step (exact)
-1. Dev bench: rung 1B when the Orchestrator decides the boot; collect the evidence listed in RUNG1-CANDIDATE over ssh, record it in T-0012 and the candidate file.
-2. Then, in the order of TEST-INSTALL-CHECKLIST §6: Q4 restore test (item 6, needs a way to install into the bench's aux KC: from inside the bench, which needs root there), the Q7 probe (item 7, its own reviewed PR), the T-0002 30-minute use on IONDRV (item 10).
-3. ADR-0001 (#19): the owner's answers are in; Decision 1 still open. Update its Q table from §8 (Q3, Q4 baseline, Q6, rung 0b) when #19 is next touched.
-4. Rule (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR. Privacy rule: no image bytes, table checksums or unit identity; a VBIOS build name is fine. Reading anything under `.private` needs a new OK.
+1. Q4 restore test on the bench, once `ryzentosh-priv` has the `kext` subcommands (spec sent to the Orchestrator 2026-12-06: fixed stage `/Users/Shared/ryzentosh-kexts/stage/`, allowed `com.ryzentosh.gpu` and later `com.ryzentosh.gpu.q7probe`, status / save-stock / install with a hash / remove / restore-stock). Order: save-stock, install the identify kext (gate absent), reboot, status, restore-stock, reboot, status. Never while the dev EFI injects the same bundle.
+2. The Q7 probe as its own reviewed PR (TEST-INSTALL-CHECKLIST §6 item 7); the T-0002 30-minute use on IONDRV (item 10).
+3. Next Identify code PR: #39's mask (`& ~3`), and decide `IOLog` next to `os_log` (rung 1B: `os_log` from an injected kext never arrives).
+4. ADR-0001 (#19): Decision 1 still open; update its Q table from TEST-INSTALL-CHECKLIST §8 and rung 1B when #19 is next touched.
+5. Rules (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR; no image bytes, table checksums or unit identity (a VBIOS build name is fine); `.private` needs a new OK; each candidate boot is the Orchestrator's decision.
 
 ## Blockers
 - Anything that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` waits for Decision 1 and Q6. The known-good is a "squat boot" and its picture depends on the auxiliary KC (RB-0007 §6). Its daemon also runs in candidate boots on that installation and its pre-start hook looks for staged files on every EFI partition (ADR Decision 6); today's candidates keep VermilionBoot and nothing is staged (Orchestrator, read-only check 2026-12-01).
