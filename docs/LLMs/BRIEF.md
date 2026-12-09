@@ -34,7 +34,8 @@ The two share the display core, PSP/SMU and memory code. The driver covers:
 **History:**
 - Renamed from Ryzentosh-dGPU on 2026-11-27, when Ryzentosh-iGPU (now archived) was merged in.
 - Its briefs RB-0005a/b/c are issues #7–#9 here.
-- AI-discovered issues for this component are filed in ownback/Ryzentosh with Target component Ryzentosh-GPU. Human-filed reports stay in this repo. The Root Orchestrator only routes them.
+
+**Issues:** AI-discovered issues for this component are filed in ownback/Ryzentosh with Target component Ryzentosh-GPU. Human-filed reports stay in this repo. The Root Orchestrator only routes them.
 
 **Parity targets:** see this project's rows in the control plane's `COMPATIBILITY_MATRIX.md`.
 
