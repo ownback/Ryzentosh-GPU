@@ -2,7 +2,7 @@
 
 ADR-0001 Decision 9, rung 1 (read-only identification), in **variant A** of [RB-0009](re/RB-0009-phxboot-readthrough.md):
 the known-good stack stays exactly as it is; the candidate adds one kext and one boot-arg. Written by the GPU Lead for
-the Root Orchestrator, who holds the EFI lock, builds or delegates the package and does the reboot. The Lead stages
+the Root Orchestrator, who holds the EFI lock, builds or delegates the package and does the reboot. The Project Architect stages
 nothing.
 
 ## The change
@@ -54,7 +54,7 @@ wins over the gate. Both are config edits; the real way back is `EFI/OC.prev`.
 
 `make kext` gives these bytes from any checkout path (the debug map's paths are relative, `ZERO_AR_DATE` is set). The
 Orchestrator can rebuild at 60595c0 and compare (`git archive 60595c0 | tar -x -C <dir>`, then `make -C <dir> kext`;
-checked 2026-12-04, gives `9a780c96…`), or take the Lead's build of that commit.
+checked 2026-12-04, gives `9a780c96…`), or take the Project Architect's build of that commit.
 
 Checks done on the Lead's machine (none boots anything): `make test` (host tests), `make kextcheck`, `make analyze`
 (also the IOKit class with kernel flags), `make symbols` (every one of the 305 imports is exported by a declared
@@ -138,8 +138,8 @@ evidence into the PR. A wrong path table is a parser finding (#23/#32), a missin
 
 ## After the boot
 
-The Orchestrator sends the Lead the boot report path, the ioreg dump of the object (`ioreg -l -w0 -r -c
-RyzentoshGPUIdentify`), the log lines above if any, and the phxboot log section of that boot. The Lead records the result in TESTPLAN T-0010 and STATE.
+The Orchestrator sends the Project Architect the boot report path, the ioreg dump of the object (`ioreg -l -w0 -r -c
+RyzentoshGPUIdentify`), the log lines above if any, and the phxboot log section of that boot. The Project Architect records the result in TESTPLAN T-0010 and STATE.
 
 ## Result (boot of 2026-12-04 22:44:22): passed
 
@@ -228,7 +228,7 @@ that the bench stays down until then; on that path the daily boots, and its daem
 partition and runs staged files, so nothing may be staged under `vermilion/` on the dev ESP either (see "Risks for the
 known-good"). **Fail, software side** (P2 to P6, boot otherwise normal): no rollback needed; evidence into the PR.
 
-**Evidence the Lead collects over ssh, read-only, right after the boot** (the bench sleeps after 10 minutes idle, and a
+**Evidence the Project Architect collects (through the tester) over ssh, read-only, right after the boot** (the bench sleeps after 10 minutes idle, and a
 failed wake under IONDRV, never tested, is not judged as a 1B result): `ioreg -a -l -r -c RyzentoshGPUIdentify` and `ioreg
 -l -w0 -r -d2 -n VGA@0` into `logs-local/rung1b/`; `/usr/bin/log show --last boot --style compact --predicate
 'subsystem == "com.ryzentosh.gpu"'`; the §3 script of TEST-INSTALL-CHECKLIST for P1. The result goes here and into

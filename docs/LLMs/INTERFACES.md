@@ -82,7 +82,7 @@ Metal finds the service through `IOServiceMatching("IOAccelerator")` plus `IOSer
 
 ## Rung 1 identification (test-only, ADR-0001 Decision 9; removal #35)
 
-Consumed by the boot reporter and the Lead, nothing in macOS reads it.
+Consumed by the boot reporter and the Project Architect, nothing in macOS reads it.
 
 - **Personality:** `RyzentoshGPUIdentify (RX 7900 XTX)`: `IOProviderClass` IOPCIDevice, `IOPCIPrimaryMatch` 0x744c1002,
   `IOMatchCategory` RyzentoshGPUIdentify, `IOProbeScore` 0, no `OSBundleRequired`. Libraries: kpi.iokit, kpi.libkern
