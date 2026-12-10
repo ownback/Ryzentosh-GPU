@@ -2,12 +2,14 @@
 
 ## 2026-12-10 — PR #19 (ADR-0001 amendment), Developer claude-opus-5-5
 
-- PR #19 (`research/m1-display-adr`, draft) is rebased on main (20f62af) and carries ownback/Ryzentosh#41. ADR-0001 stays **proposed**; the 2026-12-10 amendment is **not reviewed** (claude-fable-5-2 pass pending).
-- Folded in from the #41 Apple RE report, with tags ([S] = IOGraphics-600 source and [P] = unchecked prior art added to the legend): required-method list and one framebuffer per connector (Decision 2; `connectionChange` is not an IOFramebuffer method); mode/VRR path through CoreDisplay, `IOFBTimingRange` plan withdrawn as unknown, EDR through IOPresentment selector 0x713 → `'dsdp'` so EDR needs an AGDC path (Decision 3; affects ownback/Ryzentosh#45, #52); publish point (Decision 5); the family's `'dci '` → `'wsch'`/`'wsed'` hot-plug path (Decision 7); ladder state and safe first rungs (Decision 9).
-- The bench RE couldn't run (bench offline 2026-12-10). Open questions R1 to R8 in the ADR, with the rung each blocks: vtable order, late-framebuffer discovery and the CoreDisplay "AMD" class-name check → rung 2; SkyLight compositor choice → 9; `extSetProperties`/`setDetailedTimings` → 5; "Unable to acquire map" and AGDC/AMDSupport superclasses → 7; hot-plug path and replug capture → 8; IOMobileFramebuffer → nothing.
-- Owner decision points in one ADR section: A (Decision 1, (b) or (c), stays open until Q7a from rung 1C-b on PR #55 and Q7b; the approval question unblocks Q7b), B (firmware source and delivery), C (auto-revert channel for rungs 5 to 7; the `efi-and-boot.md` "no SSH" line conflicts with the bench's ssh use, flagged for the owner).
-- Class name for the IOFramebuffer subclass: not chosen until R3 is answered.
-- Next: Fable review of PR #19's head, then the Architect asks the owner points A to C. The bench RE runs in the same macOS session as rung 1C-b when the bench is back.
+- **X1, blocks every further candidate boot (rung 1C-b included):** on 2026-12-10 at 07:21Z a plain remote reboot from Linux did not come back; neither macOS nor Linux was reachable for over 40 minutes. No BootNext, NVRAM or ESP change was made before it. Cause unknown. Until it is known, no candidate boot runs and no rung may depend on an unattended reboot (ADR-0001 Decision 9).
+- **Boot order:** the internal candidate EFI is BIOS boot #1 (owner, 2026-12-04/05; BootOrder read 2026-12-10: internal OpenCore first, USB last). A power-cycle boots the candidate again; the way back is F8 → USB, then the EFI rollback, which removes the gate. ADR-0001 now says so per rung, adds "no test mode set at boot" and "no candidate from rung 2 on staged without the owner", and asks the owner (point D) whether to switch to USB-first from rung 2. `efi-and-boot.md` still describes USB-first.
+- PR #19 (`research/m1-display-adr`, draft) is rebased on main (20f62af) and carries ownback/Ryzentosh#41. ADR-0001 stays **proposed**. Fable (claude-fable-5-2) on 9f2bf35: not ready, 3 blockers and 10 should-fix items, all applied; re-check pending.
+- Folded in from the #41 Apple RE, with tags ([S] IOGraphics-600 source, [P] unchecked prior art): required methods and one framebuffer per connector (Decision 2); mode/VRR path through CoreDisplay with `enableAdaptiveSync` and the unexplained sink bit (Decision 3); EDR through `_IOPresentmentSetSDP` → selector 0x713 → [I] a user client → AMDSupport → `'dsdp'`, so EDR needs an AGDC path (ownback/Ryzentosh#45, #52); publish point (Decision 5); the family's hot-plug path (Decision 7); ladder with rung 8 split into 8a (interrupts, hot-plug, sleep) and 8b (firmware upload); auto-revert by saved mode, 15 s.
+- Open questions R1 to R10 with the rung each blocks: R1 vtable, R2 late discovery, R3 "AMD" class name, R5a first-`open()` write-back → rung 2; R4 → 9; R5b → 5; R6 "acquire map", R9 timing range, R10 HDR/VRR/EDR under the software compositor → 7; R7 hot-plug → 8a; R8 → nothing.
+- Owner points in the ADR: A0 (approve the Q7 probe kext once; its PR doesn't exist yet), A (Decision 1), B (firmware source and delivery, possibly needed from rung 5), C (auto-revert confirmation channel), D (boot order).
+- IOGraphics-600 registry entry requested: ownback/Ryzentosh#76. RedNavi: registry says copy; ADR-0001 reimplements without copying (its choice).
+- Next: Fable re-check of PR #19; then the Project Architect asks the owner A0 to D. X1 must be explained before any boot; the bench RE runs when the bench is back.
 
 ## 2026-12-09 — Workflow policy sync
 
@@ -18,21 +20,8 @@
 
 Updated: 2026-12-06 ~23:00 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 come to main with PR #19 (`research/m1-display-adr`). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
 
-## Session handover (2026-12-06 ~23:45 CET), from branch `research/m1-display-adr` (historical; superseded where the 2026-12-10 section says so)
-
-**Open PRs of this Lead, all waiting on the Lead unless noted:**
-- **#54** merged (squash 2ba997c, 2026-12-06). Was `docs/q4-q7` (head 12753b6, docs): Q4 result (TEST-INSTALL-CHECKLIST §9, T-0013) and Q7 split (§10). Fable "ready after small fixes"; **all fixes applied** (healing qualified, the EFI's other kexts, the click, Decision 5 within-boot numbers, restore conditions, gated personality and positive control for rung 1C, nits). CI green, CLEAN; **handed to the Orchestrator to merge** (2026-12-06 ~23:55).
-- **#55** `feat/identify-1c` (head 1ba407d, draft, worktree `identify-1c`): identify kext 0.1.1, Fable "ready for head 0b2d987" (later commits docs only; `git diff 0b2d987 HEAD -- src tests tools Makefile` empty). Binary `eca46be8…` / Info.plist `ef66e9fb…`. **Rung 1C-a passed** (boot 2026-12-06 22:41:09Z, EFI #27): one plain object, `GateProperty` false, no gated object, console at offset 0 (#39 fixed on hardware); kernel buffer wrapped before ssh (log lines "not observable" on this bench, agreed with the Orchestrator); rolled back to 763f63cb. Recorded in RUNG1-CANDIDATE and T-0014. **1C-b spec sent** (~22:55Z): config `72b8f3ad…` = 1C-a plus `DeviceProperties/Add` `PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x0,0x0)/Pci(0x0,0x0)` → `rgpu-gate` = data 0x01; same kext; P1–P8 with the interpretation branches. **Waiting for:** the EFI Lead's PR, and the boot after the WIRELESS soak (~2 h from 22:55Z). **Then:** evidence right after boot (`logs-local/rung1c/tools/rgpu-1c-evidence.sh`, report filter fixed: it took `usec` for `sec`), `rgpu-1c-check.py <dir> b`, verdict to the Orchestrator, record in #55, then Fable on #55's final head and the merge. Q7b stays parked (approval question).
-- **#19** `research/m1-display-adr` (draft, this branch): ADR-0001 plus RB-0006/0007/0008/0004c/d. 5406686 added "State of the questions (2026-12-06)" and the Decision 5 timing; not reviewed again. Stays draft until the owner has seen it; its head needs a whole check before a merge.
-
-**Bench:** shared with the WIRELESS Lead; ask the Orchestrator before any bench step; post a heads-up before `kext` subcommands that call `kmutil` (on-screen alerts). The bench is at the stock aux KC (`119bfd4b…`); kernelmanagerd's history still names `com.ryzentosh.gpu`. Staged bundle and output folders under `/Users/Shared/` are inert. Raw evidence of today: control plane `logs-local/test-install/`, `logs-local/rung1b/`, `logs-local/q4/`.
-
-**Delegations in flight:** none.
-
-**Git identity (owner's decision 2026-12-06):** fix forward only; the Dell's Ryzentosh repos now use `ownback` and the GitHub noreply address; branches pushed earlier keep the old address, no rewrite.
-
 ## Now
-Research, host code, and rung 1A's read-only identify kext (loaded once, 2026-12-04). No driver yet; ADR-0001 Decision 1 waits for the owner.
+Research, host code, and the read-only identify kext: rungs 1A (2026-12-04), 1B and 1C-a (2026-12-06) passed; 1C-b (PR #55) is not booted and waits for X1. No driver yet; ADR-0001 Decision 1 waits for Q7a, Q7b and the owner.
 
 | Item | Where | State |
 |---|---|---|
@@ -50,7 +39,7 @@ The test installation is now the permanent **dev bench**: macOS "Ryzentosh" 25G2
 by default by the internal dev EFI (Ryzentosh-EFI PR #25, d079c0c: C′ without Vermilion). Access from the Dell: the
 ssh alias `ryzentosh-dev` (address and host key in the control plane; key login, user without general sudo; `ryzentosh-priv` as on the daily,
 which mounts the ESP read-write, so not used for reading). Repos there are read-only clones; GitHub writes stay on the
-Dell; nothing private goes into the bench's clones. Each candidate boot is the Orchestrator's decision.
+Dell; nothing private goes into the bench's clones. Each candidate boot is planned in its PR thread, staged by that thread's tester under the EFI lock and booted by the owner (ADR-0008, `efi-and-boot.md`); none while X1 is open.
 
 | Item | Where | State |
 |---|---|---|
@@ -111,13 +100,15 @@ Read-only RE done 2026-12-04; write-up in INTERFACES "HDR metadata from macOS". 
 3. The T-0002 30-minute use on IONDRV (TEST-INSTALL-CHECKLIST §6 item 10).
 4. Next Identify code PR: #39's mask (`& ~3`), `IOLog` next to `os_log` (Orchestrator agrees), and the `GateProperty` entry for Q7a.
 5. ADR-0001 (#19): Decision 1 still open; Q table updated (2026-12-06) and RE findings folded in (2026-12-10, see the top section); Fable review next.
-6. Rules (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR; no image bytes, table checksums or unit identity (a VBIOS build name is fine); `.private` needs a new OK; each candidate boot is the Orchestrator's decision; post a heads-up before `kext` subcommands that call `kmutil` (on-screen alerts) or anything heavy on the bench (shared with the WIRELESS Lead).
+6. Rules (from the Orchestrator, still in force): every unverified question about a kernel-facing contract is settled or named in the PR; no image bytes, table checksums or unit identity (a VBIOS build name is fine); `.private` needs a new OK; each candidate boot is planned in its PR thread and staged by its tester under the EFI lock (ADR-0008); post a heads-up before `kext` subcommands that call `kmutil` (on-screen alerts) or anything heavy on the bench (shared with the WIRELESS Lead).
 
 ## Blockers
-- Anything that touches `/Library/Extensions`, the auxiliary KC or `DeviceProperties` waits for Decision 1 and Q6. The known-good is a "squat boot" and its picture depends on the auxiliary KC (RB-0007 §6). Its daemon also runs in candidate boots on that installation and its pre-start hook looks for staged files on every EFI partition (ADR Decision 6); today's candidates keep VermilionBoot and nothing is staged (Orchestrator, read-only check 2026-12-01).
+- X1 (above): no candidate boot until the failed reboot of 2026-12-10 is explained.
+- Anything that touches `/Library/Extensions` or the auxiliary KC waits for Decision 1 (Q6 is done: the dev bench); the only `DeviceProperties` entry planned is rung 1C-b's reviewed gate on the bench. The known-good is a "squat boot" and its picture depends on the auxiliary KC (RB-0007 §6). Its daemon also runs in candidate boots on that installation and its pre-start hook looks for staged files on every EFI partition (ADR Decision 6); that applies to candidates on the known-good's installation (rung 1A ran there next to VermilionBoot); candidates on the dev bench run without Vermilion.
 
 ## Rules for resuming
-- No kext build, load, ESP write or reboot without the Orchestrator. EDID bytes and serials never enter the repo. The captures in `logs-local/bridge/0005` are read-only and private.
+- No kext load or ESP write outside `efi-and-boot.md` (the PR thread's tester or developer, EFI lock held); no unattended reboot while X1 is open; never a write to the USB or `/Library` by an agent. EDID bytes and serials never enter the repo. The captures in `logs-local/bridge/0005` are read-only and private.
+- Git identity (owner, 2026-12-06): fix forward only; the Dell's Ryzentosh repos use `ownback` and the GitHub noreply address; branches pushed earlier keep the old address, no rewrite.
 - Clean-room: amdgpu driver logic is study-only; RedNavi (BSD-3-Clause) may be copied with attribution; Vermilion findings are study-only facts.
 
 ## Earlier results (merged)

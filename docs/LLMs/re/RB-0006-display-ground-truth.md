@@ -102,8 +102,8 @@ Why 240 Hz needs DSC: FEC is on in every mode (also with HBR, HBR2), and its ove
 
 | Target | V_TOTAL | Extension over 1619 |
 |---|---|---|
-| 60 Hz floor (owner's wish) | 6475 | 4856 |
-| 48 Hz (EDID) | 8093 | 6474 |
+| 60 Hz floor (the owner's earlier wish; decided 48 Hz on 2026-12-04) | 6475 | 4856 |
+| 48 Hz (EDID; the decided floor) | 8093 | 6474 |
 
 - `B/dtn-hdrvrr.txt` shows vmin=vmax=1618, so that window ran without VRR. The label in `features-run1.txt` (`vrr=0`) is also wrong: it ran with VRR on. A mode change is needed for `vrr=1` to take effect.
 - VRR behaviour below 240 Hz is not captured: no row samples low refresh, flicker or brightness.
@@ -133,7 +133,7 @@ Ordered by value for the display driver. All are Linux-only; nothing here needs 
 | F3 | iGPU USB-C (DP-4) to the monitor's DP input, modes and HDR/VRR@240 | decides whether option B can keep HDR@240 | needs a USB-C to DP cable, 20 min |
 | F4 | dGPU suspended power at the wall (meter) or through BACO telemetry | ADR-0005 decides on this number, which is missing | wall meter, 10 min |
 | F5 | FRL and link register dump for SDR 240, HDR 120, HDR 240 | link training state instead of a log label | 15 min |
-| F6 | VRR floor: real low-refresh content at 48 and 60 Hz, HDR brightness, whether washed-out HDR appears again | ADR-0001's 60 Hz floor needs a check on this panel | 15 min |
+| F6 | VRR floor: real low-refresh content at 48 and 60 Hz, HDR brightness, whether washed-out HDR appears again | checks the decided 48 Hz floor (ADR-0001, 2026-12-04) on this panel | 15 min |
 | F7 | GravityMark GL/Vulkan ≥ 3 runs with the monitor on the dGPU, same session as the iGPU runs | equal sample sizes | 20 min |
 
 Recommended for **one** more Linux boot: F4, F2, F5, F6 (no purchase needed), plus F7 in the same session if the cable is on the dGPU. F1 and F3 need parts.
