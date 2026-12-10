@@ -3,6 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: research → alpha → beta → stable.
 
 ## [Unreleased]
+- ADR-0001 (proposed) amended after the Apple RE of ownback/Ryzentosh#41: required IOFramebuffer methods and one framebuffer per connector, the mode/VRR path through CoreDisplay, EDR through IOPresentment/AGDC, publish point and the family's hot-plug path, each fact tagged; the bench RE that couldn't run is listed as open questions with the rung each blocks; owner decision points for Decision 1, firmware and auto-revert. Not reviewed yet (2026-12-10).
 - HDR metadata from macOS: nothing Apple ships in 25G241 was found sending `kIOFBHDRMetaDataAttribute`; CoreDisplay's only packet is Apple's EDR packet. Our framebuffer takes HDR static metadata from the EDID and will answer `'hdrm'` as Apple's driver does without reading the value (read-only RE of the KDK kexts and the shared cache, #31, 2026-12-04).
 - Display defaults follow the owner's choices: `defaultPublishPolicy` keeps the display's own VRR floor and offers HDMI HDR10 twins up to 120 Hz and FRL 6G x3, so HDMI HDR above 120 Hz (1440p@240 among them) or above 6G x3 (4K60 and 4K120) stays off (#43, 2026-12-04).
 - ADR-0001 rung 1A passed on hardware (2026-12-04): the identify kext ran next to the known-good stack, P1 to P6 pass; the console base's low bit is a kernel flag (#39) (`docs/LLMs/RUNG1-CANDIDATE.md`, T-0010).
@@ -18,7 +19,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Release stages: researc
 - HDR static metadata: builder and parser for the HDMI DRM infoframe and the DisplayPort SDP, byte-identical to the payload KWin sent in bridge 0005 (#22, 2026-12-01).
 - Video BIOS parser (connectors, transmitters, AUX/DDC lines, HPD pins, clocks) and the VFCT lookup, with synthetic tests and fuzzing (part of #23, 2026-12-01).
 - EDID, CTA-861 and DisplayID parser, mode-list builder and link planner for the framebuffer component: kext-safe C++, host tests with fuzzing under ASan/UBSan, and the `edid-modes` tool (`make show`) that prints our modes, HDR and VRR capabilities next to the Linux ground truth (#17, 2026-12-01).
-- RB-0008: display paths stated by this machine's video BIOS images (draft, 2026-12-01).
 - ADR-0001 Decision 1 rewritten as not ready for a decision (option (a) and the probes G1/G2 withdrawn); RB-0004c, RB-0004d, RB-0006, RB-0007, RB-0008 and the FairPlay checklist corrected after independent review (2026-12-01).
 - RB-0008: display paths stated by this machine's video BIOS images (2026-12-01).
 - ADR-0001 (proposed): display driver shape, firmware, test ladder and the kernel-collection options; RB-0006 (Linux display ground truth) and RB-0007 (25G241 display facts) (2026-12-01).

@@ -1,8 +1,24 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-06 ~23:45 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the dev bench (macOS "Ryzentosh" on the dev Mac) is driven over ssh. This copy is on branch `research/m1-display-adr` (#19, draft); main's STATE is behind the open PRs below. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+## 2026-12-10 — PR #19 (ADR-0001 amendment), Developer claude-opus-5-5
 
-## Session handover (2026-12-06 ~23:45 CET): read this first
+- PR #19 (`research/m1-display-adr`, draft) is rebased on main (20f62af) and carries ownback/Ryzentosh#41. ADR-0001 stays **proposed**; the 2026-12-10 amendment is **not reviewed** (claude-fable-5-2 pass pending).
+- Folded in from the #41 Apple RE report, with tags ([S] = IOGraphics-600 source and [P] = unchecked prior art added to the legend): required-method list and one framebuffer per connector (Decision 2; `connectionChange` is not an IOFramebuffer method); mode/VRR path through CoreDisplay, `IOFBTimingRange` plan withdrawn as unknown, EDR through IOPresentment selector 0x713 → `'dsdp'` so EDR needs an AGDC path (Decision 3; affects ownback/Ryzentosh#45, #52); publish point (Decision 5); the family's `'dci '` → `'wsch'`/`'wsed'` hot-plug path (Decision 7); ladder state and safe first rungs (Decision 9).
+- The bench RE couldn't run (bench offline 2026-12-10). Open questions R1 to R8 in the ADR, with the rung each blocks: vtable order, late-framebuffer discovery and the CoreDisplay "AMD" class-name check → rung 2; SkyLight compositor choice → 9; `extSetProperties`/`setDetailedTimings` → 5; "Unable to acquire map" and AGDC/AMDSupport superclasses → 7; hot-plug path and replug capture → 8; IOMobileFramebuffer → nothing.
+- Owner decision points in one ADR section: A (Decision 1, (b) or (c), stays open until Q7a from rung 1C-b on PR #55 and Q7b; the approval question unblocks Q7b), B (firmware source and delivery), C (auto-revert channel for rungs 5 to 7; the `efi-and-boot.md` "no SSH" line conflicts with the bench's ssh use, flagged for the owner).
+- Class name for the IOFramebuffer subclass: not chosen until R3 is answered.
+- Next: Fable review of PR #19's head, then the Architect asks the owner points A to C. The bench RE runs in the same macOS session as rung 1C-b when the bench is back.
+
+## 2026-12-09 — Workflow policy sync
+
+- Instruction files now follow the central ADR-0007 workflow: this component thread is led by a Project Architect; implementation, testing, and independent review are delegated as scoped roles.
+- Human issues stay in this component repository. AI-discovered cross-project issues are tracked in `ownback/Ryzentosh` and target this component.
+- Driver plans requiring Apple behavior/interface knowledge need a reverse-engineering report before planning; fresh PR threads use concise handoffs.
+- No product code, issue, PR, or hardware state was changed in this policy sync. Earlier state below is preserved as the component status snapshot.
+
+Updated: 2026-12-06 ~23:00 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 come to main with PR #19 (`research/m1-display-adr`). Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+
+## Session handover (2026-12-06 ~23:45 CET), from branch `research/m1-display-adr` (historical; superseded where the 2026-12-10 section says so)
 
 **Open PRs of this Lead, all waiting on the Lead unless noted:**
 - **#54** merged (squash 2ba997c, 2026-12-06). Was `docs/q4-q7` (head 12753b6, docs): Q4 result (TEST-INSTALL-CHECKLIST §9, T-0013) and Q7 split (§10). Fable "ready after small fixes"; **all fixes applied** (healing qualified, the EFI's other kexts, the click, Decision 5 within-boot numbers, restore conditions, gated personality and positive control for rung 1C, nits). CI green, CLEAN; **handed to the Orchestrator to merge** (2026-12-06 ~23:55).
@@ -22,7 +38,7 @@ Research, host code, and rung 1A's read-only identify kext (loaded once, 2026-12
 |---|---|---|
 | CI on main | run 46657071279 (#27) | Attempt 1 had no runner: the job was never picked up (0 steps). No code was involved. Attempt 2 (2026-12-01): **success** |
 | EDID/CTA/DisplayID parser, mode list, link planner, host tests (#17) | PR #18, squash 2d3cb13 on main | **merged 2026-12-01**; #17 closed |
-| RB-0006 display ground truth (#15), RB-0007 25G241 facts (#16), ADR-0001, RB-0004c/d, RB-0008, FairPlay checklist | PR #19 (docs, draft, head 998e088), branch `research/m1-display-adr` (#19) | Fable: "**ready for 64a6fde**" = fit to be shown to the owner as "Decision 1 is not ready for a decision". Its head needs a check as a whole before a merge. **Stays draft: the owner sees it first** |
+| RB-0006 display ground truth (#15), RB-0007 25G241 facts (#16), ADR-0001, RB-0004c/d, RB-0008, FairPlay checklist | PR #19 (docs, draft), branch `research/m1-display-adr`, rebased on main 2026-12-10 | Fable: "**ready for 64a6fde**" = fit to be shown to the owner as "Decision 1 is not ready for a decision". The 2026-12-06 Q-table update and the 2026-12-10 amendment are not reviewed; Fable pending. **Stays draft: the owner sees it first** |
 | PR #24 (#20) VRR/HDR10 variants, Apple timing structures, follow-ups of #18 | squash d0f3689 on main | **merged 2026-12-01**; #20 closed. `feat/20-timing-twins` may be deleted. Its mode IDs had a real defect (#28), fixed in #26 |
 | PR #26 (#21, #28) FRL rate selection; mode IDs below IOGraphics' alias bit | squash fb5bcec on main | **merged 2026-12-01**; #21, #28 closed. Open from it: #29 (FRL rules no test pins), #30 (user-space handling of mode IDs, first-framebuffer checklist) |
 | PR #25 (#22) HDR metadata packets | squash 16ba8d1 on main | **merged 2026-12-01**; #22 closed. `feat/22-hdr-metadata` may be deleted. Open contract: #31 |
@@ -90,11 +106,11 @@ Read-only RE done 2026-12-04; write-up in INTERFACES "HDR metadata from macOS". 
 - Nothing delegated.
 
 ## Next step (exact)
-1. **Q4 done (T-0013, TEST-INSTALL-CHECKLIST §9):** copy-back of the saved aux KC accepted unchanged; installs need approval (0x0A03 doesn't skip it; whether the UI can approve an unsigned kext is open); kernelmanagerd heals an aux KC with an unapproved kext from history; **the system KC (IONDRV) waits for the aux activation** (Decision 5). The bench is back at stock (`119bfd4b…`); kernelmanagerd's history still names `com.ryzentosh.gpu`.
-2. **Q7 replanned (§10):** Q7a (gate property at matching) by injection, with the next Identify code PR (#39's mask, `IOLog`, a `GateProperty` entry) and a rung 1C boot; Q7b (aux personality vs IONDRV by score) waits for the approval question.
+1. **Q4 done (T-0013, TEST-INSTALL-CHECKLIST §9):** copy-back of the saved aux KC accepted unchanged; installs need approval (0x0A03 doesn't skip it; whether the UI can approve an unsigned kext is open); kernelmanagerd refuses an aux KC holding an unapproved kext and rebuilds it from history (seen after the bundle was removed; with the bundle present it is open); **the system KC (IONDRV) waits for the aux activation**: a rebuild added about 1.65 s to it, and the system KC and `GPU: FB` moved by the same amount (Decision 5). The bench is back at stock (`119bfd4b…`); kernelmanagerd's history still names `com.ryzentosh.gpu`.
+2. **Q7 replanned (§10):** Q7a (gate property at matching) by injection, with the next Identify code PR (#39's mask, `IOLog`, a `GateProperty` entry, a gated second personality, a positive control after login) and rung 1C boots; Q7b (aux personality vs IONDRV by score) waits for the approval question.
 3. The T-0002 30-minute use on IONDRV (TEST-INSTALL-CHECKLIST §6 item 10).
 4. Next Identify code PR: #39's mask (`& ~3`), `IOLog` next to `os_log` (Orchestrator agrees), and the `GateProperty` entry for Q7a.
-5. ADR-0001 (#19): Decision 1 still open; update its Q table from TEST-INSTALL-CHECKLIST §8 to §10 (rung 0b, Q3, Q4, Q6, Q7 split, the approval finding, Decision 5 timing) when #19 is next touched.
+5. ADR-0001 (#19): Decision 1 still open; Q table updated (2026-12-06) and RE findings folded in (2026-12-10, see the top section); Fable review next.
 6. Rules (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR; no image bytes, table checksums or unit identity (a VBIOS build name is fine); `.private` needs a new OK; each candidate boot is the Orchestrator's decision; post a heads-up before `kext` subcommands that call `kmutil` (on-screen alerts) or anything heavy on the bench (shared with the WIRELESS Lead).
 
 ## Blockers
