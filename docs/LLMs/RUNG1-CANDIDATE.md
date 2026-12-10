@@ -1,5 +1,7 @@
 # Rung 1 candidate: what the EFI change is, what to expect, how to judge it
 
+Historical record (rungs 1A/1B, 2026-12-04/06); roles are pre-ADR-0007.
+
 ADR-0001 Decision 9, rung 1 (read-only identification), in **variant A** of [RB-0009](re/RB-0009-phxboot-readthrough.md):
 the known-good stack stays exactly as it is; the candidate adds one kext and one boot-arg. Written by the GPU Lead for
 the Root Orchestrator, who holds the EFI lock, builds or delegates the package and does the reboot. The Lead stages

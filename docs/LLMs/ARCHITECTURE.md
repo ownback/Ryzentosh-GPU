@@ -1,6 +1,6 @@
 # ARCHITECTURE: Ryzentosh-GPU
 
-Maintained by repo-cartographer. Only the kext-safe display logic exists so far (below). The rest is the **planned** layout from BRIEF.md and the control plane's layout decision of 2026-11-27. The real class names come from ADRs and RE of 25G241.
+Maintained by the Project Architect; the Developer updates it in the PR that changes the layout. Only the kext-safe display logic exists so far (below). The rest is the **planned** layout from BRIEF.md and the control plane's layout decision of 2026-11-27. The real class names come from ADRs and RE of 25G241.
 
 ## Components (planned)
 

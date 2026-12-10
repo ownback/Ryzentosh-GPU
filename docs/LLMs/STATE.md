@@ -1,9 +1,16 @@
 # STATE: Ryzentosh-GPU
 
-Updated: 2026-12-07 ~00:00 CET by the Project Lead (claude-opus-5-5 / xhigh), on the Dell; the bench runs on the dev Mac over ssh. Branch `feat/identify-1c` (PR #55): the identify kext 0.1.1 for rung 1C. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible).
+## 2026-12-09 — Workflow policy sync
+
+- Instruction files now follow the central ADR-0007 workflow: this component thread is led by a Project Architect; implementation, testing, and independent review are delegated as scoped roles.
+- Human issues stay in this component repository. AI-discovered cross-project issues are tracked in `ownback/Ryzentosh` and target this component.
+- Driver plans requiring Apple behavior/interface knowledge need a reverse-engineering report before planning; fresh PR threads use concise handoffs.
+- No product code, issue, PR, or hardware state was changed in this policy sync. Earlier state below is preserved as the component status snapshot.
+
+Updated: 2026-12-10 by the Developer (claude-sonnet-5-5), merging main (#56 to #58) into branch `feat/identify-1c` (PR #55, draft): the identify kext 0.1.1 for rung 1C. **Rung 1C-a passed on hardware (2026-12-06); 1C-b is outstanding.** The merge changed no kext source, test, tool or Makefile since 0b2d987, the commit the booted binary was built from. RB-0006, RB-0007, RB-0008, RB-0004c/d and ADR-0001 are on branch `research/m1-display-adr` (#19), not on main. Control-plane issue: ownback/Ryzentosh#2. ADR-0004 was decided 2026-11-28: option A (own Metal stack, AMFI relaxed as narrowly as possible). Sections below keep the role names of their time; for who stages and boots now, the shared skill applies.
 
 ## Now
-Research, host code, and rung 1A's read-only identify kext (loaded once, 2026-12-04). No driver yet; ADR-0001 Decision 1 waits for the owner.
+Research, host code, and the read-only identify kext (rung 1A 2026-12-04; rungs 1B and 1C-a 2026-12-06). Open in PR #55: rung 1C-b. No driver yet; ADR-0001 Decision 1 waits for the owner.
 
 | Item | Where | State |
 |---|---|---|
@@ -27,7 +34,7 @@ Dell; nothing private goes into the bench's clones. Each candidate boot is the O
 |---|---|---|
 | **Rung 0b (T-0011)** | TEST-INSTALL-CHECKLIST §8 | **passed** (boot 2026-12-06 21:05:44): IONDRV `.Display_boot` by name, score 20000, one mode 2560×1440×32 = rung 1A's console, one WindowServer, software compositor, no EDID. Q3: WindowServer starts 2.5 s before the system KC and opens the framebuffer 0.77 s after it. Q4 baseline: the aux KC already holds HighPoint IOP/RR and AppleMobileDevice. Q6 pass. Also: `AMDSupport` on the GPU in its own category; AGDC loaded, AGDP not; no accelerator, no Metal; iGPU off in the BIOS; Gen4 x16. GOP mode list not readable from macOS. Raw output: control plane `logs-local/test-install/20261206-215554/` |
 | **Rung 1B (T-0012)** | RUNG1-CANDIDATE "Rung 1B result" | **passed, P1 with one deviation** (boot 2026-12-06 21:24:49Z, Ryzentosh-EFI PR #26 staged by the Orchestrator): P1 (software side) to P6; our object read the console before IONDRV. **#39 answered:** the console base's bit 0 is set before the graphics stack loads. **No `os_log` line** from the injected kext was found (1A and 1B). Every helper restart leaves a shutdown-stall report (deviation accepted by the Orchestrator). Evidence: control plane `logs-local/rung1b/`. Dev EFI rolled back to d079c0c [V, Orchestrator] |
-| **Identify 0.1.1, rung 1C (T-0014)** | PR #55, `feat/identify-1c`, `src/controller/` | #39's fix (`Base` without the flag bits, `BaseFlags`), every log line to `os_log` and `IOLog`, `GateProperty` for Q7a (`rgpu-gate` at probe/start, class, length), and a second personality gated by `IOPropertyMatch` on `rgpu-gate`. **Built on the bench at 0b2d987:** test 122/0/9, kextcheck, analyze, kext, symbols 309, **kclink 309/309 (OpenCore 1.0.8)**; binary `eca46be8…`, Info.plist `ef66e9fb…`. **Fable: "ready for head 0b2d987"** (docs conditions applied after it; sources unchanged since). Next: the 1C-a spec to the Orchestrator; boots after the WIRELESS soak |
+| **Identify 0.1.1, rung 1C (T-0014)** | PR #55, `feat/identify-1c`, `src/controller/` | #39's fix (`Base` without the flag bits, `BaseFlags`), every log line to `os_log` and `IOLog`, `GateProperty` for Q7a (`rgpu-gate` at probe/start, class, length), and a second personality gated by `IOPropertyMatch` on `rgpu-gate`. **Built on the bench at 0b2d987:** test 122/0/9, kextcheck, analyze, kext, symbols 309, **kclink 309/309 (OpenCore 1.0.8)**; binary `eca46be8…`, Info.plist `ef66e9fb…`. **Fable: "ready for head 0b2d987"** (docs conditions applied after it; sources unchanged since). **1C-a passed** (boot 2026-12-06 22:41:09Z, Ryzentosh-EFI PR #27, kext `eca46be8…`): P1 to P8; `Base` 0xC80000000, `BaseFlags` 1, `Offset` 0 (#39 fixed on hardware); without the property, `GateProperty` false and no gated object (negative control). The kernel buffer had wrapped before ssh, so no log lines either way (RUNG1-CANDIDATE "Rung 1C-a result"). **1C-b outstanding** |
 
 ## ADR-0001 rung 1 (second GPU Lead, 2026-12-04, claude-opus-5-5)
 Brief from the Root Orchestrator (thread a7693a13…): get rung 1 ready for a candidate boot; build and host checks only,
@@ -79,9 +86,9 @@ Read-only RE done 2026-12-04; write-up in INTERFACES "HDR metadata from macOS". 
 
 ## Next step (exact)
 1. **Q4 done (T-0013, TEST-INSTALL-CHECKLIST §9):** copy-back of the saved aux KC accepted unchanged; installs need approval (0x0A03 doesn't skip it; whether the UI can approve an unsigned kext is open); kernelmanagerd refuses an aux KC holding an unapproved kext and rebuilds it from history (seen after the bundle was removed; with the bundle present it is open); **the system KC (IONDRV) waits for the aux activation**: a rebuild added about 1.65 s to it, and the system KC and `GPU: FB` moved by the same amount (Decision 5). The bench is back at stock (`119bfd4b…`); kernelmanagerd's history still names `com.ryzentosh.gpu`.
-2. **Q7 replanned (§10):** Q7a (gate property at matching) by injection, with the next Identify code PR (#39's mask, `IOLog`, a `GateProperty` entry, a gated second personality, a positive control after login) and rung 1C boots; Q7b (aux personality vs IONDRV by score) waits for the approval question.
+2. **Rung 1C-b (PR #55):** the 1C-a tree plus one `DeviceProperties/Add` entry `rgpu-gate` on the GPU; steps, pass criteria and way back in RUNG1-CANDIDATE "Rung 1C", staging per the shared skill. It answers Q7a (gate property at matching; §10). Q7b (aux personality vs IONDRV by score) waits for the approval question.
 3. The T-0002 30-minute use on IONDRV (TEST-INSTALL-CHECKLIST §6 item 10).
-4. Next Identify code PR: #39's mask (`& ~3`), `IOLog` next to `os_log` (Orchestrator agrees), and the `GateProperty` entry for Q7a.
+4. After 1C-b: record the result in RUNG1-CANDIDATE and TESTPLAN T-0014. The Identify code changes once listed here (#39's mask, `IOLog`, `GateProperty`) are in PR #55.
 5. ADR-0001 (#19): Decision 1 still open; update its Q table from TEST-INSTALL-CHECKLIST §8 to §10 (rung 0b, Q3, Q4, Q6, Q7 split, the approval finding, Decision 5 timing) when #19 is next touched.
 6. Rules (Orchestrator): every unverified question about a kernel-facing contract is settled or named in the PR; no image bytes, table checksums or unit identity (a VBIOS build name is fine); `.private` needs a new OK; each candidate boot is the Orchestrator's decision; post a heads-up before `kext` subcommands that call `kmutil` (on-screen alerts) or anything heavy on the bench (shared with the WIRELESS Lead).
 
