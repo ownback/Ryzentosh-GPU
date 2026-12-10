@@ -213,7 +213,9 @@ here because AGDP isn't loaded [I]. Nothing changes in either macOS installation
   with `IONameMatched` `display`, score 20000. The owner's picture; without the owner, P1 covers the software side only
   (IONDRV attached, WindowServer opened it): a dark panel can't be excluded until the owner looks.
 - **P2** `RyzentoshGPUIdentify` under `VGA@0` (3:0:0), `!registered`, `IOMatchedAtBoot`, **its registry entry ID below
-  `.Display_boot`'s**, `Gate` `-rgpuidentify`, `Status` `ok`.
+  `.Display_boot`'s**, `Gate` `-rgpuidentify`, `Status` `ok`. (Note, 2026-12-10: `IOMatchedAtBoot` is no evidence of
+  *when* an object matched, because public xnu sets it for any boot-KC personality, a late rematch included; the order
+  rests on the registry entry IDs [I].)
 - **P3** PCI 3:0.0 1002:744c rev 0xc8, subsystem 1eae:7901, class 0x030000, the five BARs of 1A.
 - **P4** `Console`: 2560×1440, depth 32, row bytes 10240, inside BAR 0x10. **Record `Base` and `Offset` exactly**: an
   even base answers #39 as "the flag came from the Vermilion boot", an odd one as "the booter or kernel sets it".
@@ -294,6 +296,12 @@ principle by the Orchestrator. **Binary** (built on the bench at 0b2d987, 2026-1
 (6fe4d15c): injected, 309 of 309 imports resolved, none to address 0. Later docs-only commits don't change it (`git diff
 0b2d987 -- src tests tools Makefile` is empty). **Two boots, one change each** (the rule is one change per boot):
 
+**Who stages and boots (as of 2026-12-10):** per ADR-0008 and the shared skill's `references/efi-and-boot.md`, the PR
+thread's tester stages the candidate under the EFI lock for this PR, and the owner boots it. The Orchestrator no longer
+stages or holds the lock. Where this section says "as rung 1B", staging and restoring `EFI/OC.prev`
+(`tools/efi-stage --rollback --apply --pr <PR>`) are that tester's, from a session of the same PR. The 1C-a result below
+records how that boot was staged at the time.
+
 | Boot | Dev EFI change (on d079c0c) | What it shows |
 |---|---|---|
 | **1C-a** | the 0.1.1 kext at `Kernel/Add` index 13 and ` -rgpuidentify` (as 1B, new binary) | the fixed `Console` (`Base` 0xC80000000, `BaseFlags` 1, `Offset` 0); whether our lines appear in the kernel buffer, and how often each; **one** object (`Personality` `plain`) with `GateProperty` `AtProbe` and `AtStart` **false**; no `gated` object (the negative control) |
@@ -314,19 +322,34 @@ its first timestamp or the kernel banner, and for each `RyzentoshGPU: identify:`
 twice: `os_log` and `IOLog` may both write it there [I], so a hit doesn't show that `IOLog` works where `os_log` didn't.
 If `sysctl -a` lists an `oslog` unresolved-message counter on 25G241, record it (read-only). `system_profiler` may name
 either of our objects as the display path's last child: recorded, not judged.
-**Pass, 1C-b:** as 1C-a, but P6 with **two** `RyzentoshGPUIdentify` objects; **P2 for both:** each `IOMatchedAtBoot`
-and **each with a registry entry ID below `.Display_boot`'s** (for the gated object this is the Q7a answer: it matched in
-the boot-KC pass, not in a later rematch); **P7** one `plain` and one `gated`, each with `AtProbe` and `AtStart` true,
-`Class` `OSData`, `Length` 1; **P8 (positive control)** `ioreg` after login shows `rgpu-gate` = <01> on the GPU nub.
-How to read the other outcomes:
-- P8 fails: the path or the injection is wrong; the boot answers nothing.
-- P8 passes, the plain object's `AtProbe` is false: the property arrives after the boot-KC pass. A gated object may then
-  still appear from a later rematch, with an entry ID above `.Display_boot`'s; that is "late", not a pass.
-- The plain object sees the property (`AtProbe` true, `OSData`, `Length` 1) and **no gated object exists:** the fault is
-  on the personality side (OpenCore's re-export of the Info.plist, or the catalogue's matching), not the property; a
-  fail of the gated personality, recorded as such. P1's IONDRV facts unchanged (the property is ours
-and inert: no `AAPL,` prefix, nothing IONDRV, AMDSupport or AGDP reads [I]); **a picture or IONDRV change in 1C-b would
-mean another driver reads it; then roll back.**
+**Pass, 1C-b (all of them):** P1 to P5 as in 1C-a, and:
+- **P2 for both objects**, each with a registry entry ID below `.Display_boot`'s, **and the gated object's ID close to
+  the plain object's** (for scale, 1C-a: plain 0x100000393, `.Display_boot` 0x100000581). This is the timing half of the
+  Q7a answer: the gated object was created in the boot-KC pass with the plain one, not in a later rematch [I, from entry
+  IDs being handed out in creation order]. `IOMatchedAtBoot` is not evidence of when an object matched: public xnu sets
+  it for any boot-KC personality, so a late rematch carries it too.
+- **P6** as in 1C-a, but with **two** `RyzentoshGPUIdentify` objects.
+- **P7** one `plain` and one `gated`, each with `AtProbe` and `AtStart` true, `Class` `OSData`, `Length` 1.
+- **P8 (positive control)** `ioreg` after login shows `rgpu-gate` = <01> on the GPU nub.
+- **P9 (picture and IONDRV unchanged)** the owner's picture and P1's IONDRV facts are as in 1C-a. The property is meant
+  to be ours and inert: no `AAPL,` prefix, nothing IONDRV, AMDSupport or AGDP reads [I]. **A picture or IONDRV change in
+  1C-b would mean another driver reads it: roll back,** whatever the other criteria show.
+
+How to read the other outcomes (none of them is a pass). For any P8 failure, check `device-properties` on the GPU's
+ACPI node.
+- P8 fails and the kext didn't see the property either (the plain object's `AtProbe` and `AtStart` false, no gated
+  object): the path or the injection is wrong [I]; the boot says nothing about Q7a.
+- P8 fails but the kext saw the property (`AtProbe` or `AtStart` true, or a gated object exists): record what the kext
+  saw; why `ioreg` after login disagrees is then open.
+- P8 passes, the plain object's `AtProbe` and `AtStart` both false: the property arrives after the boot-KC pass [I]. A
+  gated object may then still appear from a later rematch, with an entry ID above `.Display_boot`'s; that is "late".
+- The plain object's `AtProbe` false and `AtStart` true: the property arrived between its `probe` and its `start`, so it
+  wasn't there when that object was matched. Record whether a gated object exists, and its entry ID.
+- The plain object sees a property of a different `Class` or `Length` and **no gated object exists:** a value mismatch
+  (the gated personality's `IOPropertyMatch` asks for the one byte <01> as data) [I], not a personality-side fault.
+- The plain object sees the property as expected (`AtProbe` true, `OSData`, `Length` 1, <01> in `ioreg`) and **no gated
+  object exists:** the fault is on the personality side (OpenCore's re-export of the Info.plist, or the catalogue's
+  matching) [I], not the property; a fail of the gated personality, recorded as such.
 
 **Fail and way back:** as rung 1B (the dev EFI is the BIOS default; a hardware-side failure needs the owner at F8 → USB;
 then `EFI/OC.prev`). Q7b (an aux personality against IONDRV) is not part of this; it waits for the approval question.
@@ -349,10 +372,11 @@ Kext `eca46be8…` (0b2d987).
 | P6 | children of the 3:0:0 nub | exactly `AMDSupport`, `.Display_boot`, `RyzentoshGPUIdentify` | pass |
 | P7 | gate property, no gated object | `GateProperty` `AtProbe` false, `AtStart` false, `Class` `none`; no `gated` object | pass |
 | P8 | negative control | no `rgpu-gate` on the nub in ioreg | pass |
-| log | recorded | **no `RyzentoshGPU` line in the kernel buffer**, read 40 s after boot: the buffer had already wrapped (its first lines are sandbox messages from after login), so the boot-KC pass's lines were gone either way [V for the wrap]. No line in the unified log. No `oslog` sysctl counters on 25G241 | recorded |
+| log | recorded, not judged | **no `RyzentoshGPU` line in the kernel buffer**, read 40 s after boot: the buffer had already wrapped (its first lines are sandbox messages from after login) [V for the wrap], so this boot shows neither that the boot-KC pass's lines reach the buffer nor that they don't. No line in the unified log. No `oslog` sysctl counters on 25G241 | recorded |
 
 **What it establishes:** #39's fix works on hardware (the console is placed at offset 0 of BAR0); the plain personality
 behaves as in 1B with the new code; without the property neither the read nor the gated personality sees anything (the
-negative control for 1C-b). The kernel buffer can't show this kext's early lines on a verbose boot of this bench, because
-it wraps before ssh is up; log lines stay unavailable as evidence here, and the ioreg dictionary remains the record.
+negative control for 1C-b). Whether this kext's lines reach the kernel buffer is recorded, not judged, and has no
+hardware evidence: on this verbose boot the buffer had wrapped before ssh was up. Log lines aren't available as evidence
+here, and the ioreg dictionary remains the record.
 
