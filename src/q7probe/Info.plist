@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Test-only Q7b probe (ADR-0001 Q7b, ownback/Ryzentosh#85). Its own bundle, never part of RyzentoshGPU.kext. No
+     OSBundleRequired: it is not loaded in safe boot or from the recovery environment. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>RyzentoshQ7Probe</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.ryzentosh.gpu.q7probe</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>RyzentoshQ7Probe</string>
+	<key>CFBundlePackageType</key>
+	<string>KEXT</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright (c) 2026 ownback and the Ryzentosh contributors. BSD-3-Clause.</string>
+	<key>IOKitPersonalities</key>
+	<dict>
+		<key>RyzentoshQ7Probe (RX 7900 XTX, plain)</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>com.ryzentosh.gpu.q7probe</string>
+			<key>IOClass</key>
+			<string>RyzentoshQ7Probe</string>
+			<key>IOMatchCategory</key>
+			<string>IOFramebuffer</string>
+			<key>IOPCIPrimaryMatch</key>
+			<string>0x744c1002</string>
+			<key>IOProbeScore</key>
+			<integer>30000</integer>
+			<key>IOProviderClass</key>
+			<string>IOPCIDevice</string>
+			<key>RGPUQ7Personality</key>
+			<string>plain</string>
+		</dict>
+		<key>RyzentoshQ7Probe (RX 7900 XTX, gated by rgpu-gate)</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>com.ryzentosh.gpu.q7probe</string>
+			<key>IOClass</key>
+			<string>RyzentoshQ7Probe</string>
+			<key>IOMatchCategory</key>
+			<string>IOFramebuffer</string>
+			<key>IOPCIPrimaryMatch</key>
+			<string>0x744c1002</string>
+			<key>IOProbeScore</key>
+			<integer>30000</integer>
+			<key>IOPropertyMatch</key>
+			<dict>
+				<key>rgpu-gate</key>
+				<data>AQ==</data>
+			</dict>
+			<key>IOProviderClass</key>
+			<string>IOPCIDevice</string>
+			<key>RGPUQ7Personality</key>
+			<string>gated</string>
+		</dict>
+		<key>RyzentoshQ7Recorder</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>com.ryzentosh.gpu.q7probe</string>
+			<key>IOClass</key>
+			<string>RyzentoshQ7Recorder</string>
+			<key>IOMatchCategory</key>
+			<string>RyzentoshQ7Recorder</string>
+			<key>IOProviderClass</key>
+			<string>IOResources</string>
+			<key>IOResourceMatch</key>
+			<string>IOKit</string>
+			<key>RGPUQ7Personality</key>
+			<string>recorder</string>
+		</dict>
+	</dict>
+	<key>OSBundleLibraries</key>
+	<dict>
+		<key>com.apple.kpi.iokit</key>
+		<string>25.0</string>
+		<key>com.apple.kpi.libkern</key>
+		<string>25.0</string>
+		<key>com.apple.kpi.mach</key>
+		<string>25.0</string>
+	</dict>
+</dict>
+</plist>
