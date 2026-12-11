@@ -255,7 +255,7 @@ Rung 2 (ADR-0001 Decision 9): publish one `IOFramebuffer` over the existing GOP 
 
 ### The Q7b probe run (item 7): H1, judging preconditions, H4
 
-**H1 (owner, dev install, once).** The frozen build is `/Users/ryzentosh/bench/q7probe/freeze-95111f0/RyzentoshQ7Probe.kext`
+**H1 (owner, dev install, once).** The frozen build is `~/bench/q7probe/freeze-95111f0/RyzentoshQ7Probe.kext`
 (built once from 95111f0, reviewed at 95111f0, no rebuild; `SHA256SUMS` and `BUILDINFO.txt` sit next to it).
 Binary `Contents/MacOS/RyzentoshQ7Probe` SHA-256 `a8f75af1c54230b143c2471076d38951bebf0b4bd7b574c2feca2273f7dc2def`,
 `Contents/Info.plist` SHA-256 `70b7d4304f7f782cae0ea311662c527f4d15a4ba06c7e9f34a47adbfeaa2c1d6`, LC_UUID `02446395-2D3A-3454-9A29-212BF298A034`.
@@ -272,7 +272,7 @@ Binary `Contents/MacOS/RyzentoshQ7Probe` SHA-256 `a8f75af1c54230b143c2471076d389
    - `shasum -a 256 /Library/KernelCollections/AuxiliaryKernelExtensions.kc ~/bench/q7probe/auxkc-pre-H1.kc` (the two must be equal)
    - `ls -l /Library/KernelCollections/AuxiliaryKernelExtensions.kc` (the mtime baseline)
 4. **Install, with a hash check:**
-   - `sudo cp -R /Users/ryzentosh/bench/q7probe/freeze-95111f0/RyzentoshQ7Probe.kext /Library/Extensions/`
+   - `sudo cp -R ~/bench/q7probe/freeze-95111f0/RyzentoshQ7Probe.kext /Library/Extensions/`
    - `sudo chown -R root:wheel /Library/Extensions/RyzentoshQ7Probe.kext`
    - `sudo chmod -R go-w /Library/Extensions/RyzentoshQ7Probe.kext`
    - `echo "a8f75af1c54230b143c2471076d38951bebf0b4bd7b574c2feca2273f7dc2def  /Library/Extensions/RyzentoshQ7Probe.kext/Contents/MacOS/RyzentoshQ7Probe" | shasum -a 256 -c`
