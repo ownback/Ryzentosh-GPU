@@ -8,6 +8,10 @@ SRCS     := $(wildcard src/framebuffer/edid/*.cpp src/framebuffer/link/*.cpp src
               src/framebuffer/color/*.cpp src/framebuffer/vbios/*.cpp) src/controller/Identify.cpp
 HDRS     := $(wildcard src/framebuffer/*/*.h src/controller/*.h tests/host/*.h tools/edidtool/*.h)
 TESTS    := $(wildcard tests/host/*.cpp) tools/edidtool/linux_capture.cpp
+# The Q7b probe (ADR-0001 Q7b, test-only, its own bundle): its pure logic is host-tested and kext-checked with the rest;
+# its IOKit classes are built only by `make q7probe`, never into RyzentoshGPU.kext.
+Q7_PURE  := src/q7probe/Q7Logic.cpp
+Q7_HDRS  := $(wildcard src/q7probe/*.h)
 WARN     := -Wall -Wextra -Werror -Wshadow
 STRICT   := $(WARN) -Wconversion -Wsign-conversion -fno-exceptions -fno-rtti -Wframe-larger-than=1024
 STD      := -std=gnu++17
@@ -19,7 +23,7 @@ KERNEL_H := $(SDK)/System/Library/Frameworks/Kernel.framework/Headers
 RYZENTOSH_BRIDGE_DIR ?= $(wildcard $(HOME)/Projects/Ryzentosh/logs-local/bridge/0005-display-outputs)
 export RYZENTOSH_BRIDGE_DIR
 
-.PHONY: all test kextcheck kext symbols kclink analyze show live clean
+.PHONY: all test kextcheck kext symbols kclink analyze q7probe symbols-q7probe show live clean
 
 all: test kextcheck
 
@@ -27,25 +31,34 @@ $(BUILD):
 	@mkdir -p $@
 
 # Unit tests and mutation fuzzing under ASan and UBSan.
-$(BUILD)/host_tests: $(SRCS) $(TESTS) $(HDRS) | $(BUILD)
-	$(CXX) $(STD) $(WARN) -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined $(SRCS) $(TESTS) -o $@
+$(BUILD)/host_tests: $(SRCS) $(Q7_PURE) $(TESTS) $(HDRS) $(Q7_HDRS) | $(BUILD)
+	$(CXX) $(STD) $(WARN) -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread $(SRCS) $(Q7_PURE) \
+	  $(TESTS) -o $@
 
 test: $(BUILD)/host_tests
 	$(BUILD)/host_tests
 
 # Compiles every kext-safe source with the kernel's flags and headers. Objects only.
 KEXT_OBJS := $(patsubst src/%.cpp,$(BUILD)/kext/%.o,$(SRCS))
+Q7_KEXT_OBJS := $(patsubst src/%.cpp,$(BUILD)/kext/%.o,$(Q7_PURE))
+$(Q7_KEXT_OBJS): $(Q7_HDRS)
 $(BUILD)/kext/%.o: src/%.cpp $(HDRS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(STD) $(STRICT) -arch x86_64 -mkernel -fno-builtin -ffreestanding -nostdinc -DKERNEL -DKERNEL_PRIVATE \
 	  -isysroot $(SDK) -I$(KERNEL_H) -isystem $(shell $(CXX) -print-resource-dir)/include -O2 -c $< -o $@
 
-# No undefined symbol other than our own may remain: nothing from libc, libc++ or the runtime.
-kextcheck: $(KEXT_OBJS)
+# No undefined symbol other than our own may remain: nothing from libc, libc++ or the runtime. The same rule for the
+# Q7b probe's pure logic (not its IOKit classes), and the probe's personalities (tools/kext/check_q7probe_plist.py).
+kextcheck: $(KEXT_OBJS) $(Q7_KEXT_OBJS)
 	@xcrun ld -r $(KEXT_OBJS) -o $(BUILD)/kext/display.o
 	@nm -u $(BUILD)/kext/display.o | grep -vE '^$$|___stack_chk_(fail|guard)|_memcpy|_memset|_bzero' && \
 	  { echo "unexpected kernel dependency"; exit 1; } || echo "kextcheck: compiles with kernel flags, no unexpected dependencies"
 	@! nm $(BUILD)/kext/display.o | grep -E '__GLOBAL__sub_I|__cxx_global' || { echo "static initializer"; exit 1; }
+	@xcrun ld -r $(Q7_KEXT_OBJS) -o $(BUILD)/kext/q7probe.o
+	@nm -u $(BUILD)/kext/q7probe.o | grep -vE '^$$|___stack_chk_(fail|guard)|_memcpy|_memset|_bzero' && \
+	  { echo "q7probe: unexpected kernel dependency"; exit 1; } || echo "kextcheck: q7probe logic compiles with kernel flags, no unexpected dependencies"
+	@! nm $(BUILD)/kext/q7probe.o | grep -E '__GLOBAL__sub_I|__cxx_global' || { echo "q7probe: static initializer"; exit 1; }
+	@python3 -I tools/kext/check_q7probe_plist.py src/q7probe/Info.plist src/q7probe/Q7Logic.h
 
 # The rung-1 kext (RyzentoshGPU.kext, OpenCore injection only). Only the sources it uses: the VBIOS parser, the
 # identification logic and the IOKit class. -fapple-kext for the IOKit C++ ABI.
@@ -81,14 +94,47 @@ KDK ?= /Library/Developer/KDKs/KDK_26.7.1_25G241.kdk
 symbols: $(KEXT)
 	tools/kext/check_symbols.sh $(KEXT) "$(KDK)"
 
+# The Q7b probe (ADR-0001 Q7b, test-only): its own bundle RyzentoshQ7Probe.kext, unsigned, for the owner's one approved
+# install into the dev install's auxiliary KC. Same flags and checks as the kext; nothing here installs or loads it.
+Q7        := $(BUILD)/RyzentoshQ7Probe.kext
+Q7_SRCS   := $(Q7_PURE) src/q7probe/RyzentoshQ7Probe.cpp
+Q7_BIN_OBJS := $(patsubst src/%.cpp,$(BUILD)/q7bin/%.o,$(Q7_SRCS)) $(BUILD)/q7bin/q7probe/kmod_info.o
+$(BUILD)/q7bin/%.o: src/%.cpp $(Q7_HDRS) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(STD) -fapple-kext $(STRICT) $(KFLAGS) -c $< -o $@
+$(BUILD)/q7bin/q7probe/kmod_info.o: src/q7probe/kmod_info.c Makefile
+	@mkdir -p $(dir $@)
+	clang $(WARN) $(KFLAGS) -c $< -o $@
+
+q7probe: $(Q7)
+$(Q7): $(Q7_BIN_OBJS) src/q7probe/Info.plist
+	@rm -rf $@ && mkdir -p $@/Contents/MacOS
+	ZERO_AR_DATE=1 $(CXX) -arch x86_64 -Xlinker -kext -Xlinker -oso_prefix -Xlinker $(CURDIR)/ -nostdlib -lkmodc++ -lkmod \
+	  -lcc_kext -isysroot $(SDK) $(Q7_BIN_OBJS) \
+	  -o $@/Contents/MacOS/RyzentoshQ7Probe
+	dsymutil $@/Contents/MacOS/RyzentoshQ7Probe -o $(BUILD)/RyzentoshQ7Probe.kext.dSYM
+	strip -S $@/Contents/MacOS/RyzentoshQ7Probe
+	@! nm -ap $@/Contents/MacOS/RyzentoshQ7Probe | grep -E ' (SO|OSO) ' || { echo "q7probe: debug map left in the binary"; exit 1; }
+	@! strings -a $@/Contents/MacOS/RyzentoshQ7Probe | grep -q '/Users/' || { echo "q7probe: a home path in the binary"; exit 1; }
+	cp src/q7probe/Info.plist $@/Contents/Info.plist
+	plutil -lint -s $@/Contents/Info.plist
+	@echo "q7probe: $@ (not signed: ship unsigned, ownback/Ryzentosh#85 RE §1)"
+	@shasum -a 256 $@/Contents/MacOS/RyzentoshQ7Probe
+
+symbols-q7probe: $(Q7)
+	tools/kext/check_symbols.sh $(Q7) "$(KDK)"
+
 # OpenCore's own linker on a copy of the boot KC (local only, see tools/kext/kclink.sh). Never touches /System.
 kclink: $(KEXT)
 	tools/kext/kclink.sh $(KEXT)
 
-analyze: $(SRCS) $(HDRS)
-	$(CXX) $(STD) --analyze -Xclang -analyzer-werror -Xclang -analyzer-output=text $(SRCS)
+analyze: $(SRCS) $(HDRS) $(Q7_SRCS) $(Q7_HDRS)
+	$(CXX) $(STD) --analyze -Xclang -analyzer-werror -Xclang -analyzer-output=text $(SRCS) $(Q7_PURE)
 	$(CXX) $(STD) -fapple-kext $(KFLAGS) --analyze -Xclang -analyzer-werror -Xclang -analyzer-output=text \
 	  src/controller/RyzentoshGPUIdentify.cpp -o /dev/null
+	@for f in $(Q7_SRCS); do \
+	  $(CXX) $(STD) -fapple-kext $(KFLAGS) --analyze -Xclang -analyzer-werror -Xclang -analyzer-output=text $$f -o /dev/null \
+	    || exit 1; done
 
 $(BUILD)/edid-modes: $(SRCS) tools/edidtool/edid_modes.cpp tools/edidtool/linux_capture.cpp $(HDRS) | $(BUILD)
 	$(CXX) $(STD) $(WARN) -O2 -g $(SRCS) tools/edidtool/edid_modes.cpp tools/edidtool/linux_capture.cpp -framework IOKit -framework CoreFoundation \

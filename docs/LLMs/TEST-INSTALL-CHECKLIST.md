@@ -230,7 +230,7 @@ tried on this GPU at all. Q5 matters only if Q7 rules out option (b).
 
 **Not observed by the first boots:** a fresh installation has no auxiliary KC and the T-EFI has no `DeviceProperties`.
 They record the baseline: 0b.3 (IONDRV's score, so ours has to beat 20000 if the name personality won) and the boot timing
-of Q3. The answer needs the **Q7 probe** (§6, item 7).
+of Q3. The answer needed the **Q7 probe** (§6, item 7): **Q7b answered yes on 25G241 (T-0015, 2026-12-11), see §10.**
 
 ## 6. Rung 2: what must be in place before code starts
 
@@ -239,19 +239,77 @@ Rung 2 (ADR-0001 Decision 9): publish one `IOFramebuffer` over the existing GOP 
 
 | # | Needed | From | State |
 |---|---|---|---|
-| 1 | **Decision 1 decided by the owner**, (b) or (c), with the ADR text updated and reviewed | items 7 and 8 below, Q6 | waits |
+| 1 | **Decision 1 decided by the owner: (b), 2026-12-11**; the ADR text is updated and was reviewed | items 7 and 8 below, Q6 | decided |
 | 2 | **Rung 0b passed** (§4): IONDRV gives a desktop. Without it, rung 2 has no picture to fall back to, and the test installation can only be driven blind | boot C | waits for the installation |
 | 3 | **Rung 1A passed** (RUNG1-CANDIDATE): the GOP console's base, size, row bytes and depth, and its place in BAR0. Rung 2 publishes exactly that scanout. 0b.4 must agree | rung-1 boot | **passed 2026-12-04**: 2560×1440, depth 32, row bytes 10240, at offset 0 of BAR0 (0xC80000000; the console base's bit 0 is a flag, #39) |
 | 4 | **The boot route for test boots** chosen: (i) candidate windows or (ii) Kernel Flags | Orchestrator; the Lead's view in §7 | open |
 | 5 | **How kexts reach the test installation's aux KC**, and the approval with `0x200` checked once | RB-TEST-INSTALL §10; the Lead's view in §7 | open |
 | 6 | **Q4 tried once:** install a harmless kext into the test installation's aux KC, boot, then put the saved state back and boot again; compare `kmutil-aux.txt` and `collections.txt` with the baseline. The rung-1 kext fits: it is reviewed, has its own category and needs a boot-arg | a route-(i) window | after 5 |
-| 7 | **Q7 answered**, for option (b). Proposal, the **Q7 probe**: one small aux-KC kext with two personalities on the GPU, both in the `IOFramebuffer` category with score 30000. One carries the gate as an `IOPropertyMatch`, the other doesn't. Both `probe` methods log the time since boot, whether the gate property is on the nub, and which children the nub already has, and then return NULL. IONDRV is the next candidate and attaches as in 0b, so the picture stays. The ungated personality logs → aux personalities are probed in the first pass before IONDRV. The gated one logs too → the EFI property is there at matching. The gated one is silent while the ungated one sees no property → the property arrives late. The candidate EFI for it adds the gate under `DeviceProperties/Add` for the GPU's device path, derived from `acpi-path` `_SB/PCI0@0/GPP0@10001/SWUS@0/SWDS@0/VGA@0` as `PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x0,0x0)/Pci(0x0,0x0)` [I, to be checked against OpenCore's log or gfxutil]. Needs its own short review; it touches no hardware | a route-(i) window, after 6 | proposal |
+| 7 | **Q7 answered**, for option (b). **Q7a: yes for the boot-KC pass** (rung 1C-b, T-0014). **Q7b**, the **Q7b probe** as built: `RyzentoshQ7Probe.kext` (`com.ryzentosh.gpu.q7probe`, `src/q7probe/`, `make q7probe`), its own unsigned bundle with no `OSBundleRequired`, never part of RyzentoshGPU.kext. Two personalities on the GPU's `IOPCIDevice` (`IOPCIPrimaryMatch` 0x744c1002), both in the `IOFramebuffer` category at score 30000; `gated` adds an `IOPropertyMatch` `rgpu-gate` = `<01>`, `plain` doesn't. Their `probe` touches no hardware, always returns NULL, and stores one bounded record per call: the personality, the time since boot, the score passed in, whether `rgpu-gate` is on the nub (and its length), its own and the nub's registry IDs, and whether the nub already has another client in `IOFramebuffer` (and its class). IONDRV is the next candidate and attaches as in 0b, so the picture stays. A third personality, `RyzentoshQ7Recorder` on `IOResources` in its own category, stays started and publishes its own start time since boot (boot-time aux-KC load a few seconds after boot (T-0015: 5.4 s; RE's earlier figure was 36.9 s), or a live load after the approval), the records, the overflow count, and after about 120 s a snapshot of the nub found by matching: its `IOFramebuffer` client (class, registry ID, `IOProbeScore`) and its `rgpu-gate`; one `IOLog` line per record and one for the snapshot (`ioreg -l -w0 -r -c RyzentoshQ7Recorder`). The outcomes O1 to O4 are in ownback/Ryzentosh#85's plan; the judging preconditions and the exact H1 and H4 commands are in "The Q7b probe run" below this table. **Kill switch:** boot-arg `-rgpuq7off`: the probes return NULL without recording and the recorder publishes `RGPUQ7State` = "disabled" (else "enabled"). **Recovery order:** (1) the kill switch through OpenCore's boot-args (editable from the USB macOS); (2) delete the bundle (from the USB macOS: `ls -d /Volumes/*/Library/Extensions/RyzentoshQ7Probe.kext`, zsh prints "no matches found" if the dev volume isn't mounted, then `sudo rm -rf "<the path printed>"`; a plain `rm` of `/Library/Extensions/...` there would target the USB's own folder and silently do nothing) and reboot: kernelmanagerd rebuilds the aux KC from history [V, Q4; also after a granted approval, T-0015 H4] when done from within the dev install, [I] when done from the USB macOS after a boot panic (RE of #85 §6); (3) `auxKCAtBoot=false` [I: kernelmanagerd logs "Proceeding without AuxKC" for it; where it is read from is not traced]. A safe boot drops personalities without `OSBundleRequired` [S]; whether it skips the aux KC file itself is unknown. The candidate EFI for it is exactly rung 1C-b's tree (Ryzentosh-EFI PR #28), whose gate entry is under `DeviceProperties/Add` for the GPU's device path, derived from `acpi-path` `_SB/PCI0@0/GPP0@10001/SWUS@0/SWDS@0/VGA@0` as `PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x0,0x0)/Pci(0x0,0x0)` **[V: verified in H0 against Ryzentosh-EFI `feat/gpu-rung1C-b:EFI/OC/config.plist:315` and H2's live `VGA@0` gate]** | the owner's one approved install (A0), after 6 | **run 2026-12-11 (T-0015): O1; H3 matched** (ADR-0001 Q7b); H4 pending |
 | 8 | **Q5** (only if item 7 rules out (b)): the IOPCIFamily read of §5 Q5 first | KDK | open |
 | 9 | **Decision 5 timing:** the Q3 control (§5) and the aux KC load time from the Q7 probe boot, so rung 2 knows how early its framebuffer must exist | boots C and item 7 | waits |
 | 10 | **T-0002 and T-0003 baselines** from 0b: the compositor line, the number of WindowServer instances, the apps that work on IONDRV | boot C | waits |
 | 11 | **Display identity:** IONDRV has no EDID (expected [I], 0b.7 and `ioreg-display.txt` show it). Rung 2 has no AUX/DDC either (that is rung 4). Decide that rung 2 publishes no EDID, like IONDRV, and compare the WindowServer preferences of 0b with those after rung 2 | boot C, the copied `com.apple.windowserver*` files | waits |
 | 12 | **Gate and flags:** the test-only gate for rung 2 is the EFI property (Decision 1); a feature flag and a removal issue under rule 2, as #35 does for rung 1 | Lead | when writing the code |
 | 13 | **The way back for a rung-2 boot:** power-cycle (full power-off after a failed GPU test, RB-TEST-INSTALL §4), F8 → USB; settings stay on disk6 | runbook | in place |
+
+### The Q7b probe run (item 7): H1, judging preconditions, H4
+
+**H1 (owner, dev install, once).** The frozen build is `~/bench/q7probe/freeze-95111f0/RyzentoshQ7Probe.kext`
+(built once from 95111f0, reviewed at 95111f0, no rebuild; `SHA256SUMS` and `BUILDINFO.txt` sit next to it).
+Binary `Contents/MacOS/RyzentoshQ7Probe` SHA-256 `a8f75af1c54230b143c2471076d38951bebf0b4bd7b574c2feca2273f7dc2def`,
+`Contents/Info.plist` SHA-256 `70b7d4304f7f782cae0ea311662c527f4d15a4ba06c7e9f34a47adbfeaa2c1d6`, LC_UUID `02446395-2D3A-3454-9A29-212BF298A034`.
+
+1. **Dev-install pre-check.** Expected value after each arrow. If any differs, stop: you are on the wrong install
+   (the USB daily macOS has its own `/Library/Extensions`).
+   - `whoami` -> `ryzentosh`
+   - `sw_vers -buildVersion` -> `25G241`
+   - `diskutil info / | grep "Volume Name"` -> `Ryzentosh`
+   - `sysctl -n kern.bootargs` -> contains `-rgpuidentify` (the internal EFI holds the 1C-b tree; if absent, this is not a boot of that tree: stop and report)
+2. `sudo /usr/local/libexec/ryzentosh-priv kext status`. Record the output for the log.
+3. **Backup before H1, whatever the helper state:**
+   - `sudo cp -n -p /Library/KernelCollections/AuxiliaryKernelExtensions.kc ~/bench/q7probe/auxkc-pre-H1.kc`
+   - `shasum -a 256 /Library/KernelCollections/AuxiliaryKernelExtensions.kc ~/bench/q7probe/auxkc-pre-H1.kc` (the two must be equal)
+   - `ls -l /Library/KernelCollections/AuxiliaryKernelExtensions.kc` (the mtime baseline)
+4. **Install, with a hash check:**
+   - `sudo cp -R ~/bench/q7probe/freeze-95111f0/RyzentoshQ7Probe.kext /Library/Extensions/`
+   - `sudo chown -R root:wheel /Library/Extensions/RyzentoshQ7Probe.kext`
+   - `sudo chmod -R go-w /Library/Extensions/RyzentoshQ7Probe.kext`
+   - `echo "a8f75af1c54230b143c2471076d38951bebf0b4bd7b574c2feca2273f7dc2def  /Library/Extensions/RyzentoshQ7Probe.kext/Contents/MacOS/RyzentoshQ7Probe" | shasum -a 256 -c`
+   - `echo "70b7d4304f7f782cae0ea311662c527f4d15a4ba06c7e9f34a47adbfeaa2c1d6  /Library/Extensions/RyzentoshQ7Probe.kext/Contents/Info.plist" | shasum -a 256 -c`
+   - both must print `OK`; if either prints `FAILED`, stop.
+5. **In a second Terminal window** (RE of #85 §1's predicate):
+   `/usr/bin/log stream --info --predicate 'subsystem == "com.apple.syspolicy.kext" OR process == "kernelmanager_helper" OR process == "kernelmanagerd"' > ~/bench/q7probe/H1-log.txt`
+6. `sudo kmutil load -p /Library/Extensions/RyzentoshQ7Probe.kext; echo "rc=$?"` (rc=27 and an alert are expected). Observed: rc 27 is the rebuild flow; after the System Settings approval the aux KC is rebuilt within the same minute (17:51:14, mtime 17:51).
+7. Allow it in System Settings -> Privacy & Security. The wording for an unsigned kext is unknown; note it. If it offers Restart, choose Not Now until step 8 is done.
+8. **Post-approval check:**
+   - `ls -l /Library/KernelCollections/AuxiliaryKernelExtensions.kc`: the mtime must be newer than the baseline of step 3.
+   - `kmutil inspect -A /Library/KernelCollections/AuxiliaryKernelExtensions.kc --show-fileset-entries | grep -i q7probe`:
+     it must list `com.ryzentosh.gpu.q7probe`.
+   If either check fails, stop: do not restart, and report (a restart with an unapproved bundle in place is the open case of §9 answer 2).
+9. **Leave the bundle in place**, stop the log stream, restart. After the restart, log in and leave the machine alone for about 3 minutes (the recorder publishes its final snapshot about 125 s after boot).
+
+**Judging preconditions (H2).** O1 to O3 count only if all of these hold; otherwise the result is O4:
+- `RGPUQ7State` = "enabled";
+- `RGPUQ7SymbolsReady` is true;
+- `RGPUQ7Overflow` = 0;
+- the snapshot (`RGPUQ7Nub`, `SnapshotNsSinceBoot`) was taken about 120 s after `RGPUQ7RecorderStartNs`;
+- the recorder start time falls in the boot-time aux-KC load (seconds after boot, before login; T-0015: 5.431 s, with 'Loading Aux KC' at 17:58:29.872 against `kern.boottime` 17:58:26);
+- the boot is validated: no boot reporter is installed on the Mac, so (a) the newest `opencore-*.txt` on the internal ESP
+  (read only) matches this boot's time, and (b) `kern.bootargs` contains `-rgpuidentify`.
+
+**H4 (removal): done, pass (T-0015, 2026-12-11).** The owner deleted the bundle after the granted approval and restarted once; the tester verified the probe absent, the EFI at the pre-H0 tree, the lock released.
+1. EFI rollback and lock release (tester).
+2. **Primary route:** `sudo rm -rf /Library/Extensions/RyzentoshQ7Probe.kext`, then restart; kernelmanagerd rebuilds from
+   history [V, Q4] (from within the dev install; from the USB macOS after a boot panic it is [I], RE of #85 §6).
+   From the USB macOS: `ls -d /Volumes/*/Library/Extensions/RyzentoshQ7Probe.kext` (zsh prints "no matches found" if the dev volume isn't mounted), then `sudo rm -rf "<the path printed>"`. A plain `rm` of `/Library/Extensions/...` there would target the USB's own folder and silently do nothing.
+3. **Second route** ([I], only after a granted approval): delete the bundle by hand first, then put back
+   `~/bench/q7probe/auxkc-pre-H1.kc` as Q4 answer 1 describes (root, SIP filesystem protection off). The helper's
+   `kext restore-stock` is not a substitute: it removes only the bundles in its table, which names
+   `RyzentoshGPUQ7Probe.kext`, not this bundle, and it restores the stock KC saved on 2026-12-06 (T-0013).
+4. **Verification (tester, read only):** `kmutil showloaded --collection aux` and
+   `kmutil inspect -A /Library/KernelCollections/AuxiliaryKernelExtensions.kc --show-fileset-entries | grep -i q7probe`
+   no longer list the probe.
 
 ## 7. The Lead's view on the open items of RB-TEST-INSTALL (proposal; the Orchestrator decides)
 
@@ -351,7 +409,7 @@ RyzentoshGPU.kext and had no `-rgpuidentify` during the test (its other kexts we
 |---|---|---|
 | 0 | Baseline | aux KC `119bfd4b…` (917,504 bytes), fileset entries HighPointIOP and HighPointRR (AppleMobileDevice is codeless); KextPolicy `a209ba85…`; 24 kernelmanagerd error lines in the boot |
 | 1 | `kext save-stock` | the KC file saved and equal to the manifest. **`KernelExtensionManagement` and `StagedExtensions` failed to copy** ("Operation not permitted"): both carry SIP's `restricted` flag and the xattr `com.apple.rootless`, which `ditto` may not set on a copy even with filesystem protection off [I: needs Apple's entitlement]. The helper still returned 0; fixed in ownback/Ryzentosh#7 (those folders are recorded, not copied; any copy error fails the step) |
-| 2 | `kext install` | the bundle placed in `/Library/Extensions` (root:wheel); **`kmutil load` rc 27: "Extension with identifiers com.ryzentosh.gpu not approved to load. Please approve using System Settings."** KC unchanged, nothing staged, KextPolicy unchanged. **`csr-active-config` 0x0A03 (with 0x200, from the dev EFI's config; 0x200 wasn't read back from the running system) doesn't bypass kernelmanagerd's approval.** The "Img4 error" and the EPERM on kernelmanagerd's temp folder also appear in the baseline boot. After the refused install the two HighPoint kexts were loaded into the running kernel ("loaded from aux"; empty in the baseline and after the next boot). An alert appeared on the console session (auto-login); 42 s later **its button that opens System Settings was clicked** (UserNotificationCenter mouse-up, System Settings launched 43 ms later); what was done inside System Settings isn't logged. **11 s after the click the KC file was rewritten** (`66f6c461…`, 933,888 bytes) with our kext in it, unapproved (step 4); by kernelmanagerd [I: no log of that rebuild was captured; what triggered it is unknown] |
+| 2 | `kext install` | the bundle placed in `/Library/Extensions` (root:wheel); **`kmutil load` rc 27: "Extension with identifiers com.ryzentosh.gpu not approved to load. Please approve using System Settings."** KC unchanged, nothing staged, KextPolicy unchanged. ~~`csr-active-config` 0x0A03 doesn't bypass kernelmanagerd's approval.~~ **Corrected 2026-12-11 ([RE of ownback/Ryzentosh#85](https://github.com/ownback/Ryzentosh/issues/85#issuecomment-7613962481) §1):** with csr 0x1 or 0x200 set (0x0A03 has both; `csr_check(0x200)` returns 0 on the bench [V]) syspolicyd allows an unsigned kext [V, high]; rc 27 is the helper's rebuild flow ("just throw unapproved error for this request") [V strings; flow I, medium], not a policy refusal. The "Img4 error" and the EPERM on kernelmanagerd's temp folder also appear in the baseline boot. After the refused install the two HighPoint kexts were loaded into the running kernel ("loaded from aux"; empty in the baseline and after the next boot). An alert appeared on the console session (auto-login); 42 s later **its button that opens System Settings was clicked** (UserNotificationCenter mouse-up, System Settings launched 43 ms later); what was done inside System Settings isn't logged. **11 s after the click the KC file was rewritten** (`66f6c461…`, 933,888 bytes) with our kext in it (the RE of #85 confirms it was built in [V]); by kernelmanagerd [I: no log of that rebuild was captured; what triggered it is unknown] |
 | — | `kext remove` (the Orchestrator chose a clean state first) | bundle deleted; `kmutil rebuild` listed "[-] com.ryzentosh.gpu", then "Requesting user approval (times out in 60 seconds)", nobody answered, rc 250; the KC kept our kext |
 | 3–4 | reboot (Orchestrator), evidence | kernelmanagerd: "Validate approval for /Library/Extensions/RyzentoshGPU.kext in auxKC: **not approved**" → "auxiliary kext collection did not load: Kexts in auxKC not all approved" → "Attempting to clean up and build from approvals" → removed the KC → rebuilt "from history" (`disallowAuth, rebuild, constructingFromHistory`), during which kernelmanager_helper logged "failed to create bundle from path, unable to include: /Library/Extensions/RyzentoshGPU.kext" (the bundle had been deleted by `kext remove`) → loaded `14a249f0…` with only the two HighPoint kexts: **the same fileset entries as stock, not byte-equal**. Our kext never loaded (no ioreg object, no log line). The rebuild ran 22:38:51.518 to 53.172; aux activation to "kernel collection content" took 3.29 s (1.64 s in the two stock boots with kernelmanagerd logs); the system KC came at 6.1 s after boot and WindowServer's `GPU: FB` 4.7 s after "Server is starting up" (stock: 3.0 to 3.1 s): **both moved by about the rebuild's 1.65 s** |
 | 5 | `kext restore-stock` (fixed helper) | rc 0; the saved file copied back over the KC (data only, the `restricted` flag kept); KC `119bfd4b…`; the previous state kept in a pre-restore folder; no `kmutil` call, so no alert |
@@ -360,15 +418,17 @@ RyzentoshGPU.kext and had no `-rgpuidentify` during the test (its other kexts we
 **Q4's answer:**
 1. **A saved aux KC can be put back by copying the file** from inside the installation, as root with SIP filesystem
    protection off (the file is `restricted`), and kernelmanagerd accepts it unchanged at the next boot. Only the KC file
-   was needed here (nothing staged, KextPolicy unchanged); a restore after a granted approval is not tested.
+   was needed here (nothing staged); a restore after a **granted** approval is [I] (RE of #85 §6). "KextPolicy unchanged"
+   is unreliable: KextPolicy runs in WAL mode and was read from the main file's mtime (RE of #85 §1).
 2. **kernelmanagerd refuses an aux KC that holds an unapproved kext as a whole, deletes it and rebuilds from history in
    the same boot** [V]. Here the bundle had already been removed, and the rebuild tried to include it and couldn't
    ("unable to include"). What the rebuild does while the unapproved bundle is still in `/Library/Extensions` is open.
-3. **Installing a kext needs approval**, also with `csr-active-config` 0x0A03 (two independent observations: rc 27 at
-   load, "not approved" at boot). Whether System Settings can approve an unsigned kext is **open**: the alert's button
-   was clicked and System Settings opened [V]; what was done inside it isn't logged; KextPolicy never changed and the
-   boot says "not approved". Whether the pane offers "Allow" for an unsigned kext is open. A real Mac needs the same
-   approval for a third-party kext; there, the kext is signed with a Developer ID.
+3. **Installing a kext needs the owner's approval in System Settings** [V for the rebuild flow, T-0015]. ~~also with 0x0A03 (rc 27 at load, "not approved"
+   at boot)~~ **Corrected 2026-12-11 (RE of #85 §1):** neither observation is a policy refusal: rc 27 is the helper's
+   rebuild flow, and the boot-time "not approved" concerned the bundle already deleted by `kext remove` [V]. With 0x0A03
+   syspolicyd allows an unsigned kext [V, high]. **T-0015 (2026-12-11, logs of H1 and H2) [V]:** with csr 0x0A03 syspolicyd logged `Kernel Extension ALLOWED` for the unsigned kext; `kmutil load -p` returned rc 27 because the helper's rebuild flow requires a reboot and starts the System Settings approval (`triggerKernelCollectionRebuildFlow`, "Triggered kext upgrade"); after the owner approved in System Settings (syspolicyd `updatePolicyItems` with an ACM context, 17:51:14) the aux KC was rebuilt with the kext inside, and **a boot with the bundle left in place loaded it from the aux KC** ("Validate approval … in auxKC: approved"). A userland error "tried to insert an invalid codeful kernel extension in the restricted lookup table" was logged on the H2 and H3 boots and did not prevent the load [V]. Restoring the saved KC after a granted approval stays [I]: not tested. The alert's button was clicked and System Settings opened [V] in T-0013; the pane's wording for an unsigned kext stays [I] ("Unidentified - <name>", seen in a policy-entry log line). A real Mac needs the same approval for a third-party kext;
+   there, the kext is signed with a Developer ID.
+   **Removal after a granted approval [V] (T-0015 H4, 2026-12-11):** deleting the bundle and rebooting removed the probe from the aux KC too; kernelmanagerd rebuilt it without the probe in the same boot (917504 bytes, HighPointIOP and HighPointRR only).
 
 **For Decision 5:** the system KC (IONDRV) and the aux KC are loaded 17 to 22 ms apart [V, three boots], after
 kernelmanagerd's aux activation [V, the two boots with its log]. The rebuild added about 1.65 s to the aux activation,
@@ -400,6 +460,7 @@ Q7 asked two things; Q4 splits them.
   other routes such as `kmutil --no-authorization`, an MDM kext policy or `spctl kext-consent` weren't tried).
   What Q4 adds: the system and aux KC are loaded together, so their personalities reach IOKit in the same pass [V for the
   load order; that they share one `addDrivers` call is from the xnu source, ADR-0001].
-- The probe kext of §6 item 7 is therefore not built now. §6 item 5 (how kexts reach the aux KC) is answered by the
+- **Q7b answered (2026-12-11, T-0015): yes on 25G241 [V], outcome O1.** The aux-KC personalities `gated` and `plain` were probed at score 30000 at 5.43 s, ahead of IONDRV (20000), neither saw an `IOFramebuffer` client, and `gated` saw `rgpu-gate`. H3 (no EFI gate): only `plain` was probed, `gated` stayed silent; the trees also differ in boot-args, the kext list and `ResizeAppleGpuBars`. Details: ADR-0001 Q7b row; [H2](https://github.com/ownback/Ryzentosh-GPU/pull/59#issuecomment-7628099369), [H3](https://github.com/ownback/Ryzentosh-GPU/pull/59#issuecomment-7628758540). H4 pending.
+- The probe kext of §6 item 7 was therefore not built then; it was **built in the Q7b probe PR** (ownback/Ryzentosh#85), after the owner's A0. §6 item 5 (how kexts reach the aux KC) is answered by the
   helper's `kext` subcommands, with the approval as the open condition; item 6 (Q4) is done.
 

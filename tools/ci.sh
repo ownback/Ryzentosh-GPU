@@ -6,4 +6,5 @@ cd "$(dirname "$0")/.."
 RYZENTOSH_BRIDGE_DIR='' make -s test
 make -s kextcheck
 make -s kext
+make -s q7probe
 make -s analyze

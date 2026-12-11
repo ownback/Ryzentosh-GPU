@@ -8,6 +8,7 @@ Every file derived from third-party code gets one row. Study-only sources (Vermi
 ## Studied, nothing copied
 | File | What was studied | Why |
 |---|---|---|
+| `src/q7probe/` | Apple xnu @ xnu-12377.121.6 (ac9718fb1af6) `iokit/Kernel/IOService.cpp` (`doServiceMatch`, `probeCandidates`, `attach`, `copyClientWithCategory`), `iokit/Kernel/IORegistryEntry.cpp` (`getProperty`, `copyProperty`, `getChildIterator`, `attachToParent`), `libkern/c++/OSKext.cpp` (`start`), `libkern/kmod/c_start.c`, `c_stop.c` (APSL, study-only) | Which locks the matching thread holds when `probe` runs, where `IOProbeScore` and registry entry IDs are set, and when the module start routine runs, as facts. Nothing copied. |
 | `src/framebuffer/edid/` | Linux @ 9437ee8b6cf6 `drivers/gpu/drm/drm_edid.c` (MIT: the file's own header) | Cross-check of the VIC and DMT tables; the AMD block's version and length rules, the standard-timing formula default, the meaning of an HDMI VRR maximum of 0 and the payload lengths from which the HDMI VRR minimum (9) and maximum (10) are read, as facts. |
 | `src/framebuffer/display/` | Apple IOGraphics @ 76285384ff0c `IOGraphicsTypesPrivate.h`, `IOFramebuffer.cpp` (APSL, study-only); the public `IOGraphicsTypes.h`; CoreDisplay's rules from RB-0007 section 3 | The reserved mode ID bits and the `kIORange*` values as facts. Nothing copied. |
 | `src/framebuffer/link/` | Linux @ 9437ee8b6cf6 `drivers/gpu/drm/amd/display/dc` (`DATA_EFFICIENCY_8b_10b_FEC_EFFICIENCY_x100`, DSC slice divisibility; study-only) | The FEC figure and the slice rule as facts. |
