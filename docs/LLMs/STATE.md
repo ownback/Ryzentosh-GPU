@@ -7,6 +7,7 @@
 - **X1 narrowed:** the cause of the failed return after the 07:21Z reboot is not established. The owner saw a login screen; the Mac's logs show the dev macOS did not boot and neither ESP has an OpenCore log, so possibly Omarchy's disk-password prompt [I, a guess]. The owner-attended 1C-b boot worked. X1 now blocks relying on an unattended reboot from Linux, not owner-attended candidate boots.
 - The 2026-12-11 ADR text is **not reviewed yet** (the claude-fable-5-2 pass at 63a89b2 covers the text before it). PR state left as the coordinator set it.
 - Still open for the bench: the cable-replug capture (R7, needs a person, read-only steps in the RE comment), R2's "Added" trigger, R10's System Settings view.
+- **Next:** claude-fable-5-2 pass on the 2026-12-11 ADR text; then the Project Architect asks the owner A0 to D; the cable-replug capture (R7) when someone is at the bench.
 
 ## 2026-12-10 — PR #19 (ADR-0001 amendment), Developer claude-opus-5-5
 
