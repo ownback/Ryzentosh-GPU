@@ -259,6 +259,27 @@ TEST(identify_console_placement)
     CHECK(!placeConsole(0xc80000000ull, 10240, 1440, bars, n, nullptr));
 }
 
+// The kernel's console base has flags in its low two bits; the address without them is where the framebuffer starts.
+TEST(identify_console_base_flags)
+{
+    CHECK_EQ(consoleBaseAddress(0xc80000001ull), 0xc80000000ull); // rungs 1A and 1B
+    CHECK_EQ(consoleBaseFlags(0xc80000001ull), 1u);
+    CHECK_EQ(consoleBaseAddress(0xc80000003ull), 0xc80000000ull);
+    CHECK_EQ(consoleBaseFlags(0xc80000003ull), 3u);
+    CHECK_EQ(consoleBaseAddress(0xc80000004ull), 0xc80000004ull); // bit 2 is part of the address
+    CHECK_EQ(consoleBaseFlags(0xc80000004ull), 0u);
+    CHECK_EQ(consoleBaseAddress(~0ull), ~3ull);
+
+    const Bytes b = gpuBars();
+    PciBar bars[kMaxPciBars] = {};
+    const size_t n = parseAssignedAddresses(b.data(), b.size(), bars, kMaxPciBars);
+    ConsolePlacement place;
+    CHECK(placeConsole(consoleBaseAddress(0xc80000001ull), 10240, 1440, bars, n, &place));
+    CHECK(place.inside);
+    CHECK_EQ(place.configRegister, 0x10);
+    CHECK_EQ(place.offset, 0ull); // not 1, as rung 1A/1B's binary reported
+}
+
 TEST(identify_vfct_statuses)
 {
     IdentifyResult r;
