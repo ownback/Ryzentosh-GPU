@@ -380,3 +380,34 @@ negative control for 1C-b). Whether this kext's lines reach the kernel buffer is
 hardware evidence: on this verbose boot the buffer had wrapped before ssh was up. Log lines aren't available as evidence
 here, and the ioreg dictionary remains the record.
 
+## Rung 1C-b result (boot of 2026-12-11 01:19:33 CET, 00:19:33Z): passed
+
+Staged under the EFI lock and booted from the internal ESP. The live tree was `36b9bd07…`, the one the bench dry run of
+Ryzentosh-EFI PR #28 (draft, head 6cea74c) gave: 1C-a's configuration plus the one `DeviceProperties/Add` entry above.
+`EFI/OC.prev` was `8cfcbadf…`. Kext `eca46be8…` (0b2d987), loaded as `com.ryzentosh.gpu` 0.1.1. Evidence was collected
+with `rgpu-1c-evidence.sh` about 35 s after boot (read-only); output in the control plane's
+`logs-local/rung1c/boot-1cb-20261211-012009/`, not in git. The checker (`b`) passes P1 to P8; P9's picture is the
+owner's observation.
+
+| | Criterion | Seen | |
+|---|---|---|---|
+| P1 | no report newer than boot, no panic; rung 0b's desktop | [V] `kern.bootargs` ends in `-rgpuidentify`; one kernel banner; no report newer than `kern.boottime` (the newest is a shutdown stall from 01:18:47, before it), no panic file. One WindowServer: "Server is starting up" 19:34.607, `GPU: FB: 1 of 1 opened` 19:37.586, compositor 19:38.898. `.Display_boot` holds `IOFramebuffer`, display, 20000 | pass |
+| P2 | both objects, read order | [V] two `RyzentoshGPUIdentify` under `VGA@0` (3:0:0), both `!registered`, `IOMatchedAtBoot`, `Gate` `-rgpuidentify`, `Status` `ok`. Registry entry IDs: nub 0x1000002f1, `plain` 0x100000395, `gated` 0x100000396, `AMDSupport` 0x100000592, `.Display_boot` 0x100000593. So the gated object was created with the plain one, in the same early pass and before IONDRV's [I, from the ID order] | pass |
+| P3 | PCI | [V] both objects' `PCI` dictionaries equal 1C-a's | pass |
+| P4 | console | [V] both equal 1C-a's: `Base` 0xC80000000, `BaseFlags` 1, `Offset` 0, BAR 0x10, 2560×1440×32, row bytes 10240 | pass |
+| P5 | VFCT and VBIOS | [V] both objects' `VFCT` and `VBIOS` dictionaries equal 1C-a's | pass |
+| P6 | children of the 3:0:0 nub | [V] exactly `AMDSupport`, `.Display_boot` and two `RyzentoshGPUIdentify` | pass |
+| P7 | gate property seen by both | [V] `plain` and `gated`, each with `GateProperty` `AtProbe` true, `AtStart` true, `Class` `OSData`, `Length` 1 | pass |
+| P8 | positive control | [V] `rgpu-gate` = <01> on the GPU nub in ioreg after login | pass |
+| P9 | picture and IONDRV unchanged | The owner: "it looks like before ... no weird glitches". The missing wallpaper and the like are the existing state without acceleration, not from this boot. IONDRV's facts as in 1C-a [V, P1] | pass (owner's observation) |
+| log | recorded, not judged | **No `RyzentoshGPU` line in the kernel buffer** (`ryzentosh-priv dmesg`), which had already wrapped when read about 35 s after boot. **No line from the kext in the unified log**: the query's only matches are `kernelmanager_helper` failing to load the bundle from its history (left from Q4) and the query itself. No `oslog` sysctl counters. `system_profiler` names a `RyzentoshGPUIdentify` object as the display path's last child | recorded |
+
+**What it establishes:** ADR-0001 **Q7a: yes, for the boot-KC pass.** OpenCore puts the `DeviceProperties` entry on the
+GPU nub at the path above; `rgpu-gate` is there at `probe` and at `start` (OSData, one byte), and a personality gated by
+`IOPropertyMatch` on it matches. That the gated personality matched in the same pass as the plain one is [I] from the
+entry ID order. 1C-a, the same kext without the property, is the negative control: no property seen and no gated object.
+Not covered: the auxiliary-KC pass and matching against IONDRV by score (Q7b).
+
+**Afterwards:** rolled back to the previous tree (`8cfcbadf…`, config `a0ac6014…`), which has no `rgpu-gate` and no
+RyzentoshGPU entry or file; the 1C-b tree is kept as `EFI/OC.bad` (`36b9bd07…`). EFI lock released.
+
