@@ -3,6 +3,7 @@
 
 #include "RyzentoshGPUIdentify.h"
 
+#include <IOKit/IOLib.h>
 #include <IOKit/IOPlatformExpert.h>
 #include <IOKit/acpi/IOACPIPlatformDevice.h>
 #include <IOKit/pci/IOPCIDevice.h>
@@ -11,8 +12,10 @@
 #include <libkern/c++/OSDictionary.h>
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSString.h>
+#include <libkern/libkern.h>
 #include <os/log.h>
 #include <pexpert/pexpert.h>
+#include <stdarg.h>
 
 using namespace rgpu;
 
@@ -30,6 +33,12 @@ namespace {
 constexpr const char *kKillSwitch = "-rgpuoff";
 constexpr const char *kGate = "-rgpuidentify";
 constexpr const char *kReportKey = "RyzentoshGPU Identify";
+// ADR-0001 Q7a: a property the candidate EFI may add to the GPU through DeviceProperties. Reported (whether the nub has
+// it at probe and at start, its class and length), never a gate for the "plain" personality: the gate is the boot-arg.
+// The "gated" personality (Info.plist) additionally carries an IOPropertyMatch on it, so an object of that personality
+// exists only if passive matching on the property succeeded. Each personality names itself in kPersonalityKey.
+constexpr const char *kGateProperty = "rgpu-gate";
+constexpr const char *kPersonalityKey = "RyzentoshGPUPersonality";
 
 os_log_t gLog;
 
@@ -40,6 +49,21 @@ os_log_t logger()
     if (!gLog)
         gLog = os_log_create("com.ryzentosh.gpu", "identify");
     return gLog;
+}
+
+// One line to the unified log and to the kernel message buffer. Rungs 1A and 1B found no os_log line of this
+// OpenCore-injected kext in the unified log; IOLog lands in the kernel buffer, which `ryzentosh-priv dmesg` reads.
+// Lines longer than the buffer are cut.
+void logLine(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void logLine(const char *format, ...)
+{
+    char line[384];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    os_log(logger(), "%{public}s", line);
+    IOLog("%s\n", line);
 }
 
 bool bootArgPresent(const char *name)
@@ -111,15 +135,16 @@ uint32_t pciCell(IORegistryEntry *entry, const char *key, bool *ok)
 IOService *RyzentoshGPUIdentify::probe(IOService *provider, SInt32 *score)
 {
     if (bootArgPresent(kKillSwitch)) {
-        os_log(logger(), "RyzentoshGPU: identify: kill switch %{public}s set: not started", kKillSwitch);
+        logLine("RyzentoshGPU: identify: kill switch %s set: not started", kKillSwitch);
         return nullptr;
     }
     if (!bootArgPresent(kGate)) {
-        os_log(logger(), "RyzentoshGPU: identify: boot-arg %{public}s absent: not started", kGate);
+        logLine("RyzentoshGPU: identify: boot-arg %s absent: not started", kGate);
         return nullptr;
     }
     if (!OSDynamicCast(IOPCIDevice, provider))
         return nullptr;
+    fGateAtProbe = provider->getProperty(kGateProperty) != nullptr;
     return IOService::probe(provider, score);
 }
 
@@ -131,15 +156,15 @@ bool RyzentoshGPUIdentify::start(IOService *provider)
     // Allocated before IOService::start, so no failure path runs after it.
     OSDictionary *report = OSDictionary::withCapacity(8);
     if (!report) {
-        os_log_error(logger(), "RyzentoshGPU: identify: no memory for the report: not started");
+        logLine("RyzentoshGPU: identify: no memory for the report: not started");
         return false;
     }
     if (!IOService::start(provider)) {
         report->release();
         return false;
     }
-    os_log(logger(), "RyzentoshGPU: identify: start (rung 1, boot-arg %{public}s): read-only, no register, "
-                     "configuration-space or VRAM access",
+    logLine("RyzentoshGPU: identify: start (rung 1, boot-arg %s): read-only, no register, "
+            "configuration-space or VRAM access",
            kGate);
 
     PciLocation location = {};
@@ -147,15 +172,43 @@ bool RyzentoshGPUIdentify::start(IOService *provider)
     const bool haveLocation = identifyPci(pci, report, &location, &vendor, &device);
     identifyConsole(report);
     identifyVbios(pci, report, location, haveLocation, vendor, device);
+    identifyGateProperty(pci, report);
     putString(report, "Gate", kGate);
+    const OSString *personality = OSDynamicCast(OSString, getProperty(kPersonalityKey));
+    putString(report, "Personality", personality ? personality->getCStringNoCopy() : "unknown");
     putString(report, "Status", identifyStatusName(fResult.status));
     setProperty(kReportKey, report);
     report->release();
-    os_log(logger(), "RyzentoshGPU: identify: done: %{public}s; properties under \"%{public}s\" (ioreg -l -w0 -r -c "
-                     "RyzentoshGPUIdentify)",
+    logLine("RyzentoshGPU: identify: done: %s; properties under \"%s\" (ioreg -l -w0 -r -c "
+            "RyzentoshGPUIdentify)",
            identifyStatusName(fResult.status), kReportKey);
     // Not registerService(): nothing is meant to match on this object. It stays attached so the properties stay.
     return true;
+}
+
+// Q7a: is the EFI's DeviceProperties entry on the nub during matching (probe) and at start?
+void RyzentoshGPUIdentify::identifyGateProperty(IOPCIDevice *pci, OSDictionary *report)
+{
+    OSDictionary *dict = OSDictionary::withCapacity(4);
+    OSObject *value = pci->copyProperty(kGateProperty);
+    const OSData *data = OSDynamicCast(OSData, value);
+    putString(dict, "Name", kGateProperty);
+    putBool(dict, "AtProbe", fGateAtProbe);
+    putBool(dict, "AtStart", value != nullptr);
+    const char *className = value ? value->getMetaClass()->getClassName() : "none";
+    putString(dict, "Class", className);
+    if (data)
+        putNumber(dict, "Length", data->getLength(), 32);
+    const OSString *personality = OSDynamicCast(OSString, getProperty(kPersonalityKey));
+    logLine("RyzentoshGPU: identify: gate property %s: at probe %s, at start %s (%s, %u bytes); personality %s",
+            kGateProperty, fGateAtProbe ? "present" : "absent", value ? "present" : "absent", className,
+            data ? data->getLength() : 0u, personality ? personality->getCStringNoCopy() : "unknown");
+    if (value)
+        value->release();
+    if (dict) {
+        report->setObject("GateProperty", dict);
+        dict->release();
+    }
 }
 
 void RyzentoshGPUIdentify::stop(IOService *provider)
@@ -193,7 +246,7 @@ bool RyzentoshGPUIdentify::identifyPci(IOPCIDevice *pci, OSDictionary *report, P
     if (okSubVendor) putNumber(dict, "SubsystemVendorID", subVendor & 0xffff, 16);
     if (okSub) putNumber(dict, "SubsystemID", subsystem & 0xffff, 16);
     if (okClass) putNumber(dict, "ClassCode", classCode & 0xffffff, 32);
-    os_log(logger(), "RyzentoshGPU: identify: pci %u:%u.%u %04x:%04x rev %02x subsystem %04x:%04x class %06x%{public}s",
+    logLine("RyzentoshGPU: identify: pci %u:%u.%u %04x:%04x rev %02x subsystem %04x:%04x class %06x%s",
            location->bus, location->device, location->function, vendorId & 0xffff, deviceId & 0xffff,
            revision & 0xff, subVendor & 0xffff, subsystem & 0xffff, classCode & 0xffffff,
            haveLocation && okVendor && okDevice ? "" : " (some properties missing)");
@@ -206,7 +259,7 @@ bool RyzentoshGPUIdentify::identifyPci(IOPCIDevice *pci, OSDictionary *report, P
     OSArray *bars = OSArray::withCapacity(kMaxPciBars);
     for (size_t i = 0; i < barCount; i++) {
         const PciBar &bar = fBars[i];
-        os_log(logger(), "RyzentoshGPU: identify: bar reg 0x%02x space %u%{public}s base 0x%llx length 0x%llx",
+        logLine("RyzentoshGPU: identify: bar reg 0x%02x space %u%s base 0x%llx length 0x%llx",
                bar.configRegister, bar.space, bar.prefetchable ? " prefetchable" : "",
                static_cast<unsigned long long>(bar.base), static_cast<unsigned long long>(bar.length));
         OSDictionary *entry = OSDictionary::withCapacity(5);
@@ -221,7 +274,7 @@ bool RyzentoshGPUIdentify::identifyPci(IOPCIDevice *pci, OSDictionary *report, P
             entry->release();
     }
     if (barCount == 0)
-        os_log(logger(), "RyzentoshGPU: identify: no BARs in assigned-addresses");
+        logLine("RyzentoshGPU: identify: no BARs in assigned-addresses");
     if (dict && bars)
         dict->setObject("BARs", bars);
     if (bars)
@@ -244,32 +297,35 @@ void RyzentoshGPUIdentify::identifyConsole(OSDictionary *report)
     const IOReturn ret = platform ? platform->getConsoleInfo(&video) : kIOReturnNotReady;
     OSDictionary *dict = OSDictionary::withCapacity(10);
     if (ret != kIOReturnSuccess) {
-        os_log(logger(), "RyzentoshGPU: identify: console: no description (0x%x)", ret);
+        logLine("RyzentoshGPU: identify: console: no description (0x%x)", ret);
         putNumber(dict, "Error", static_cast<uint32_t>(ret), 32);
     } else {
-        putNumber(dict, "Base", video.v_baseAddr, 64);
+        // The kernel's description has flags in the two low bits of the base (#39); placement uses the address.
+        const uint64_t base = consoleBaseAddress(video.v_baseAddr);
+        putNumber(dict, "Base", base, 64);
+        putNumber(dict, "BaseFlags", consoleBaseFlags(video.v_baseAddr), 8);
         putNumber(dict, "RowBytes", video.v_rowBytes, 64);
         putNumber(dict, "Width", video.v_width, 64);
         putNumber(dict, "Height", video.v_height, 64);
         putNumber(dict, "Depth", video.v_depth, 64);
         putNumber(dict, "Display", video.v_display, 64);
         ConsolePlacement place;
-        const bool sized = placeConsole(video.v_baseAddr, video.v_rowBytes, video.v_height, fBars, fBarCount, &place);
+        const bool sized = placeConsole(base, video.v_rowBytes, video.v_height, fBars, fBarCount, &place);
         if (sized)
             putNumber(dict, "Bytes", place.bytes, 64);
         if (place.inside) {
             putNumber(dict, "BAR", place.configRegister, 8);
             putNumber(dict, "Offset", place.offset, 64);
         }
-        os_log(logger(), "RyzentoshGPU: identify: console: base 0x%llx %lux%lu depth %lu rowBytes %lu display %lu",
-               static_cast<unsigned long long>(video.v_baseAddr), video.v_width, video.v_height, video.v_depth,
-               video.v_rowBytes, video.v_display);
+        logLine("RyzentoshGPU: identify: console: base 0x%llx (flags %u) %lux%lu depth %lu rowBytes %lu display %lu",
+                static_cast<unsigned long long>(base), consoleBaseFlags(video.v_baseAddr), video.v_width,
+                video.v_height, video.v_depth, video.v_rowBytes, video.v_display);
         if (place.inside)
-            os_log(logger(), "RyzentoshGPU: identify: console: in bar reg 0x%02x at offset 0x%llx, %llu bytes",
+            logLine("RyzentoshGPU: identify: console: in bar reg 0x%02x at offset 0x%llx, %llu bytes",
                    place.configRegister, static_cast<unsigned long long>(place.offset),
                    static_cast<unsigned long long>(place.bytes));
         else
-            os_log(logger(), "RyzentoshGPU: identify: console: not inside one memory bar (%llu bytes)",
+            logLine("RyzentoshGPU: identify: console: not inside one memory bar (%llu bytes)",
                    static_cast<unsigned long long>(place.bytes));
     }
     if (dict) {
@@ -305,8 +361,8 @@ void RyzentoshGPUIdentify::identifyVbios(IOPCIDevice *pci, OSDictionary *report,
     putNumber(dict, "ImageLength", fResult.imageLength, 64);
     if (fResult.status == IdentifyStatus::ParseFailed)
         putString(dict, "ParseError", vbiosErrorName(fResult.vbiosError));
-    os_log(logger(), "RyzentoshGPU: identify: vfct: %{public}s (%{public}s; table %llu bytes, image %llu bytes, "
-                     "parser: %{public}s)",
+    logLine("RyzentoshGPU: identify: vfct: %s (%s; table %llu bytes, image %llu bytes, "
+            "parser: %s)",
            identifyStatusName(fResult.status), acpi ? "from the GPU's ACPI node" : "the PCI nub has no acpi-device",
            static_cast<unsigned long long>(tableLength), static_cast<unsigned long long>(fResult.imageLength),
            vbiosErrorName(fResult.vbiosError));
@@ -337,9 +393,9 @@ void RyzentoshGPUIdentify::identifyVbios(IOPCIDevice *pci, OSDictionary *report,
     putNumber(vbios, "I2cRefclkKHz", info.i2cRefclkKHz, 32);
     putNumber(vbios, "DisplayTableRevision", info.displayTableRevision, 8);
     putNumber(vbios, "GPIOCount", info.gpioCount, 8);
-    os_log(logger(), "RyzentoshGPU: identify: vbios: checksum %{public}s, ids %04x:%04x (%{public}s), part "
-                     "%{public}s, firmware 0x%x, boot sclk %u kHz mclk %u kHz dispclk %u kHz, dce ref %u kHz, i2c ref "
-                     "%u kHz, display table rev %u, %u gpio, %u paths",
+    logLine("RyzentoshGPU: identify: vbios: checksum %s, ids %04x:%04x (%s), part "
+            "%s, firmware 0x%x, boot sclk %u kHz mclk %u kHz dispclk %u kHz, dce ref %u kHz, i2c ref "
+            "%u kHz, display table rev %u, %u gpio, %u paths",
            info.checksumOk ? "ok" : "BAD", info.pciVendor, info.pciDevice, fResult.idMatches ? "match" : "MISMATCH",
            part, info.firmwareRevision, info.bootupEngineKHz, info.bootupMemoryKHz, info.bootupDispclkKHz,
            info.dceRefclkKHz, info.i2cRefclkKHz, info.displayTableRevision, info.gpioCount, info.pathCount);
@@ -365,8 +421,8 @@ void RyzentoshGPUIdentify::identifyVbios(IOPCIDevice *pci, OSDictionary *report,
             paths->setObject(entry);
         if (entry)
             entry->release();
-        os_log(logger(), "RyzentoshGPU: identify: path %u: %{public}s %u, UNIPHY %{public}s, ddc %d, hpd %d "
-                         "(level %u), tag 0x%04x, caps 0x%x, max speed %u, encoder caps 0x%x",
+        logLine("RyzentoshGPU: identify: path %u: %s %u, UNIPHY %s, ddc %d, hpd %d "
+                "(level %u), tag 0x%04x, caps 0x%x, max speed %u, encoder caps 0x%x",
                static_cast<unsigned>(i), connectorName(p.connector), p.connectorInstance,
                transmitterName(p.transmitter), p.hasDdc ? p.ddcLine : -1, p.hasHpd ? p.hpdPinId : -1, p.hpdPinState,
                p.deviceTag,

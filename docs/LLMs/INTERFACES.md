@@ -84,18 +84,28 @@ Metal finds the service through `IOServiceMatching("IOAccelerator")` plus `IOSer
 
 Consumed by the boot reporter and the Project Architect, nothing in macOS reads it.
 
-- **Personality:** `RyzentoshGPUIdentify (RX 7900 XTX)`: `IOProviderClass` IOPCIDevice, `IOPCIPrimaryMatch` 0x744c1002,
-  `IOMatchCategory` RyzentoshGPUIdentify, `IOProbeScore` 0, no `OSBundleRequired`. Libraries: kpi.iokit, kpi.libkern
+- **Personalities:** `RyzentoshGPUIdentify (RX 7900 XTX)`: `IOProviderClass` IOPCIDevice, `IOPCIPrimaryMatch` 0x744c1002,
+  `IOMatchCategory` RyzentoshGPUIdentify, `IOProbeScore` 0, no `OSBundleRequired`, `RyzentoshGPUPersonality` `plain`.
+  Since 0.1.1 a second one, `RyzentoshGPUIdentify (RX 7900 XTX, gated by rgpu-gate)`: the same plus `IOPropertyMatch`
+  {`rgpu-gate` = <01>}, `IOMatchCategory` RyzentoshGPUIdentifyGated, `RyzentoshGPUPersonality` `gated`. An object of it
+  exists only if passive matching on the EFI property succeeded (ADR-0001 Q7a, option (b)'s gate). Libraries: kpi.iokit, kpi.libkern
   25.0, IOPCIFamily, IOACPIFamily (all boot KC).
 - **Boot-args:** `-rgpuoff` (kill switch, checked first) and `-rgpuidentify` (gate). Without the gate `probe` logs one
-  line per probe and returns NULL. Names never contain `-phx` (the phxboot daemon matches two such patterns, RB-0009).
-- **Log:** subsystem `com.ryzentosh.gpu`, category `identify`, default level, every line prefixed `RyzentoshGPU: identify:`.
-  Secondary evidence only: no unified-log event of any OpenCore-injected kext was found on this machine (review of
-  PR #36); the property below is the record.
+  line per probe and returns NULL (one line per matching personality: two when the `rgpu-gate` property is on the nub). Names never contain `-phx` (the phxboot daemon matches two such patterns, RB-0009).
+- **Log:** every line is formatted once (at most 383 characters, prefixed `RyzentoshGPU: identify:`) and sent to `os_log`
+  (subsystem `com.ryzentosh.gpu`, category `identify`, default level, one public string) and to `IOLog`. By public xnu
+  (`libkern/os/log.c`), `os_log` itself also copies each message into the kernel message buffer, and `IOLog` writes there
+  too, so a line may appear twice in `ryzentosh-priv dmesg`, the `os_log` copy without its own newline [I, not checked
+  against 25G241]. Rungs 1A and 1B found no line of this OpenCore-injected kext in the unified log, and none in the
+  kernel buffer in 1B, where whether the buffer still reached back to boot wasn't checked. The property below is the
+  record; the log is secondary evidence.
 - **Property** `RyzentoshGPU Identify` on the (unregistered) object, a dictionary: `Gate`, `Status`
   (`identifyStatusName`), `PCI` {`Bus`, `Device`, `Function`, `VendorID`, `DeviceID`, `RevisionID`,
   `SubsystemVendorID`, `SubsystemID`, `ClassCode`, `BARs` [{`Register`, `Space`, `Prefetchable`, `Base`, `Length`}]},
-  `Console` {`Base`, `RowBytes`, `Width`, `Height`, `Depth`, `Display`, `Bytes`, `BAR`, `Offset`} or {`Error`},
+  `Console` {`Base` (without the flag bits), `BaseFlags`, `RowBytes`, `Width`, `Height`, `Depth`, `Display`, `Bytes`,
+  `BAR`, `Offset`} or {`Error`}, `Personality` (`plain` or `gated`), `GateProperty` {`Name` (`rgpu-gate`), `AtProbe`,
+  `AtStart`, `Class`, `Length` (only for an OSData value)}: whether a `DeviceProperties` entry of that name was on the nub during matching and at
+  `start`, with its class and length (ADR-0001 Q7a; reported, not a gate for the plain personality),
   `VFCT` {`Status`, `TableLength`, `ImageLength`, `ParseError`}, `VBIOS` {`ChecksumOK`, `IDsMatch`, `PartNumber`,
   `VendorID`, `DeviceID`, `FirmwareRevision`, `Bootup{Engine,Memory,Dispclk}KHz`, `DceRefclkKHz`, `I2cRefclkKHz`,
   `DisplayTableRevision`, `GPIOCount`, `Paths` [{`Connector`, `Instance`, `Transmitter`, `DDCLine`, `HPDPin`,
@@ -111,8 +121,9 @@ Consumed by the boot reporter and the Project Architect, nothing in macOS reads 
 - **Console base flags** [V, KDK 25G241 `initialize_screen`, `PE_current_console`; seen in rung 1A]: `getConsoleInfo` returns
   `PE_state.video` unchanged. The low two bits of `v_baseAddr` are flags; the kernel uses `v_baseAddr & ~3`, as a physical
   address when bit 0 is set (or before VM is up), otherwise as a kernel virtual address (IOGraphics' `findConsole`
-  passes a mapped virtual address with bit 0 clear). Rung 1A saw 0xC80000001: the GOP framebuffer at offset 0 of BAR0.
-  `RyzentoshGPUIdentify` still publishes and places the raw value; fix in #39.
+  passes a mapped virtual address with bit 0 clear). Rungs 1A and 1B saw 0xC80000001 (1B without any Vermilion kext, read
+  before IONDRV attached): the GOP framebuffer at offset 0 of BAR0. Since 0.1.1 `RyzentoshGPUIdentify` publishes
+  `Base` = `v_baseAddr & ~3` and the low bits as `BaseFlags`, and places the console by the address (#39).
 
 ## Firmware tables: the video BIOS through ACPI `VFCT`
 

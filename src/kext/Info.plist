@@ -16,9 +16,9 @@
 	<key>CFBundlePackageType</key>
 	<string>KEXT</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>0.1.0</string>
+	<string>0.1.1</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright (c) 2026 ownback and the Ryzentosh contributors. BSD-3-Clause.</string>
 	<key>IOKitPersonalities</key>
@@ -37,6 +37,30 @@
 			<integer>0</integer>
 			<key>IOProviderClass</key>
 			<string>IOPCIDevice</string>
+			<key>RyzentoshGPUPersonality</key>
+			<string>plain</string>
+		</dict>
+		<key>RyzentoshGPUIdentify (RX 7900 XTX, gated by rgpu-gate)</key>
+		<dict>
+			<key>CFBundleIdentifier</key>
+			<string>com.ryzentosh.gpu</string>
+			<key>IOClass</key>
+			<string>RyzentoshGPUIdentify</string>
+			<key>IOMatchCategory</key>
+			<string>RyzentoshGPUIdentifyGated</string>
+			<key>IOPCIPrimaryMatch</key>
+			<string>0x744c1002</string>
+			<key>IOProbeScore</key>
+			<integer>0</integer>
+			<key>IOPropertyMatch</key>
+			<dict>
+				<key>rgpu-gate</key>
+				<data>AQ==</data>
+			</dict>
+			<key>IOProviderClass</key>
+			<string>IOPCIDevice</string>
+			<key>RyzentoshGPUPersonality</key>
+			<string>gated</string>
 		</dict>
 	</dict>
 	<key>OSBundleLibraries</key>

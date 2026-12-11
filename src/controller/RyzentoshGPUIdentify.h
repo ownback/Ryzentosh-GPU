@@ -31,10 +31,12 @@ private:
     void identifyConsole(OSDictionary *report);
     void identifyVbios(IOPCIDevice *pci, OSDictionary *report, const rgpu::PciLocation &location, bool haveLocation,
                        uint16_t vendor, uint16_t device);
+    void identifyGateProperty(IOPCIDevice *pci, OSDictionary *report);
 
     rgpu::PciBar fBars[rgpu::kMaxPciBars];
     size_t fBarCount;
     rgpu::IdentifyResult fResult; // about 550 bytes: kept here, not on the kernel stack
+    bool fGateAtProbe;            // Q7a: the DeviceProperties entry was on the nub in probe (same object as start)
 };
 
 #endif
