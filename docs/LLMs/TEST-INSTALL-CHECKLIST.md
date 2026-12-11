@@ -239,7 +239,7 @@ Rung 2 (ADR-0001 Decision 9): publish one `IOFramebuffer` over the existing GOP 
 
 | # | Needed | From | State |
 |---|---|---|---|
-| 1 | **Decision 1 decided by the owner**, (b) or (c), with the ADR text updated and reviewed | items 7 and 8 below, Q6 | waits |
+| 1 | **Decision 1 decided by the owner: (b), 2026-12-11**; the ADR text is updated and was reviewed | items 7 and 8 below, Q6 | decided |
 | 2 | **Rung 0b passed** (§4): IONDRV gives a desktop. Without it, rung 2 has no picture to fall back to, and the test installation can only be driven blind | boot C | waits for the installation |
 | 3 | **Rung 1A passed** (RUNG1-CANDIDATE): the GOP console's base, size, row bytes and depth, and its place in BAR0. Rung 2 publishes exactly that scanout. 0b.4 must agree | rung-1 boot | **passed 2026-12-04**: 2560×1440, depth 32, row bytes 10240, at offset 0 of BAR0 (0xC80000000; the console base's bit 0 is a flag, #39) |
 | 4 | **The boot route for test boots** chosen: (i) candidate windows or (ii) Kernel Flags | Orchestrator; the Lead's view in §7 | open |
